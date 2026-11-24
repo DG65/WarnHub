@@ -272,6 +272,11 @@ foreach (array_slice($deutschImCode, 0, 10) as $r) {
 }
 // Ungenutzte Einträge in locale.json (aus Umbauten übrig geblieben)
 $benutzt = array_flip(array_merge($literale, $konst));
+// Modulname aus module.json: Symcon übersetzt ihn für die Typ-Spalte der Konsole
+// (Verbundregel 24.11.2026, SUITE.md "Typ-Spalte: lesbarer Modulname über locale.json").
+$modulName = json_decode((string) file_get_contents(__DIR__ . '/../WarnHub/module.json'), true)['name'] ?? '';
+$benutzt[$modulName] = true;
+check('Modulname "' . $modulName . '" hat einen lesbaren deutschen Typnamen', isset($de[$modulName]) && $de[$modulName] !== $modulName);
 $ungenutzt = array_values(array_filter(array_keys($de), fn ($k) => !isset($benutzt[$k])));
 check('locale.json enthält keine ungenutzten Einträge (' . count($de) . ' Einträge)', $ungenutzt === []);
 foreach (array_slice($ungenutzt, 0, 8) as $r) {
