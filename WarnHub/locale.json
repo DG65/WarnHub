@@ -533,7 +533,8 @@
             "WarnHub test announcement. Not a real warning.": "Testdurchsage von WarnHub. Keine echte Warnung.",
             "%d:00": "%d Uhr",
             "Announcement on HomePods: with the module \"AirPlay control\" (0.7.0 or newer), \"Search push targets\" also finds its HomePods. They start inactive; once activated they announce new warnings and upgrades from their own severity on, at night (time window of the quiet hours) only from the night threshold -- default \"Extreme\". Short spoken text without emojis, optional chime, all-clears only on request.": "Durchsage auf HomePods: Mit dem Modul „AirPlay-Steuerung“ (ab 0.7.0) findet „Push-Ziele suchen“ auch dessen HomePods. Sie starten inaktiv; eingeschaltet sagen sie neue Warnungen und Hochstufungen ab einem eigenen Schweregrad an, nachts (Zeitfenster der Ruhezeit) nur ab der Nachtschwelle -- Standard „Extrem“. Kurzer Sprechtext ohne Emojis, wahlweise mit Gong, Entwarnungen nur auf Wunsch.",
-            "WarnHub": "WarnHub Warnmeldungen"
+            "WarnHub": "WarnHub Warnmeldungen",
+            "Not reachable since %s; this message appears at most every 6 hours.": "Nicht erreichbar seit %s; diese Meldung kommt höchstens alle 6 Stunden."
         },
         "en": {}
     }

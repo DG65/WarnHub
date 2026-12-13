@@ -123,7 +123,7 @@ class WHUB_Geo
 
 class WarnHub extends IPSModule
 {
-    private const DOC_VERSION = '1.23.0';
+    private const DOC_VERSION = '1.23.1';
     private const LICENSE_URL = 'https://github.com/DG65/WarnHub/blob/main/LICENSE';
     private const PAYPAL_URL = 'https://paypal.me/DietmarGureth';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-warnhub-warn-und-alarmmeldungen-fuer-deutschland-oesterreich-und-die-schweiz-mit-umkreis-filter-push-und-schutzaktionen/144349';
@@ -608,6 +608,13 @@ class WarnHub extends IPSModule
     private const WBI_STATION_CACHE_SEC = 7 * 86400;
     private const WBI_READING_CACHE_SEC = 6 * 3600;
     private const WBI_FAIL_LOG_SEC = 6 * 3600;
+    // Warnquellen, die bei jeder Prüfung abgerufen werden (Meteoalarm, BAFU,
+    // SED, Alertswiss): ein einzelner Aussetzer ist kein Fehler fürs Log.
+    // Erst wenn eine Quelle so lange am Stück ausfällt, kommt eine Meldung,
+    // danach höchstens alle WBI_FAIL_LOG_SEC. Praxis-Fund baslerleckerli,
+    // Symcon-Forum, 13.12.2026: Meteoalarm Schweiz rund 120 Meldungen in zwei
+    // Tagen, der Feed war zwischendurch immer wieder erreichbar.
+    private const FETCH_FAIL_GRACE_SEC = 3600;
 
     // Umweltbundesamt (UBA) Luftqualitätsdaten -- amtliche bundesweite API,
     // live geprüft 07.09.2026 (offiziell dokumentiert unter
@@ -778,6 +785,7 @@ class WarnHub extends IPSModule
         $this->RegisterAttributeString('ReverseGeoCache', '{}');
         $this->RegisterAttributeString('WbiCache', '{}');
         $this->RegisterAttributeString('UbaCache', '{}');
+        $this->RegisterAttributeString('QuellAusfall', '{}');
         $this->RegisterAttributeBoolean('PurposeIntroGone', false);
         $this->RegisterAttributeString('SeenNews', '');
         $this->RegisterAttributeBoolean('ForumHintGone', false);
@@ -4669,11 +4677,13 @@ class WarnHub extends IPSModule
     private function fetchMeteoalarmCountry(string $slug): array
     {
         $url = 'https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-' . $slug;
-        $body = $this->httpGet($url, 20, 'WarnHub/' . self::DOC_VERSION . ' (Symcon-Modul; https://github.com/DG65/WarnHub)');
+        // 30 s statt 20 s: der Schweizer Feed ist über 1 MB groß (13.12.2026).
+        $body = $this->httpGet($url, 30, 'WarnHub/' . self::DOC_VERSION . ' (Symcon-Modul; https://github.com/DG65/WarnHub)');
         if ($body === null) {
-            $this->LogError('fetchMeteoalarmCountry', sprintf($this->Translate('Meteoalarm feed for "%s" not reachable.'), $slug));
+            $this->fetchFailed('meteoalarm-' . $slug, 'fetchMeteoalarmCountry', sprintf($this->Translate('Meteoalarm feed for "%s" not reachable.'), $slug));
             return [];
         }
+        $this->fetchSucceeded('meteoalarm-' . $slug);
         return $this->parseMeteoalarmAtom($body, $slug);
     }
 
@@ -4858,9 +4868,10 @@ class WarnHub extends IPSModule
         $url = self::BAFU_HYDRO_SPARQL_ENDPOINT . '?' . http_build_query(['query' => $query]);
         $body = $this->httpGet($url, 20, 'WarnHub/' . self::DOC_VERSION . ' (Symcon-Modul; https://github.com/DG65/WarnHub)');
         if ($body === null) {
-            $this->LogError('fetchBafuHydroCh', $this->Translate('LINDAS query not reachable.'));
+            $this->fetchFailed('bafu', 'fetchBafuHydroCh', $this->Translate('LINDAS query not reachable.'));
             return [];
         }
+        $this->fetchSucceeded('bafu');
         return $this->parseBafuHydroCsv($body);
     }
 
@@ -4943,9 +4954,10 @@ class WarnHub extends IPSModule
         ]);
         $body = $this->httpGet($url, 15, 'WarnHub/' . self::DOC_VERSION . ' (Symcon-Modul; https://github.com/DG65/WarnHub)');
         if ($body === null) {
-            $this->LogError('fetchSedErdbebenCh', $this->Translate('SED query (eida.ethz.ch) not reachable.'));
+            $this->fetchFailed('sed', 'fetchSedErdbebenCh', $this->Translate('SED query (eida.ethz.ch) not reachable.'));
             return [];
         }
+        $this->fetchSucceeded('sed');
         return $this->parseSedResponse($body);
     }
 
@@ -5028,9 +5040,10 @@ class WarnHub extends IPSModule
     {
         $body = $this->httpGet(self::ALERTSWISS_URL, 15, 'WarnHub/' . self::DOC_VERSION . ' (Symcon-Modul; https://github.com/DG65/WarnHub)');
         if ($body === null) {
-            $this->LogError('fetchAlertSwissCh', $this->Translate('Alertswiss query (alert.swiss) not reachable.'));
+            $this->fetchFailed('alertswiss', 'fetchAlertSwissCh', $this->Translate('Alertswiss query (alert.swiss) not reachable.'));
             return [];
         }
+        $this->fetchSucceeded('alertswiss');
         $json = json_decode($body, true);
         if (!is_array($json)) {
             $this->LogError('fetchAlertSwissCh', $this->Translate('Alertswiss response could not be read as JSON.'));
@@ -5572,6 +5585,40 @@ class WarnHub extends IPSModule
             return $entry['data'];
         }
         return null;
+    }
+
+    /**
+     * Abruf einer Warnquelle fehlgeschlagen: ins Debug immer, ins Meldungslog
+     * erst nach FETCH_FAIL_GRACE_SEC Ausfall am Stück und dann höchstens alle
+     * WBI_FAIL_LOG_SEC. Ein erfolgreicher Abruf setzt den Zähler zurück
+     * (fetchSucceeded()).
+     */
+    private function fetchFailed(string $key, string $context, string $message, ?int $now = null): void
+    {
+        $now ??= time();
+        $this->SendDebug($context, $message, 0);
+        $state = json_decode($this->ReadAttributeString('QuellAusfall'), true);
+        $state = is_array($state) ? $state : [];
+        $entry = $state[$key] ?? ['since' => $now, 'logTs' => 0];
+        $changed = !isset($state[$key]);
+        if ($now - (int) $entry['since'] >= self::FETCH_FAIL_GRACE_SEC && $now - (int) $entry['logTs'] >= self::WBI_FAIL_LOG_SEC) {
+            $this->LogError($context, $message . ' ' . sprintf($this->Translate('Not reachable since %s; this message appears at most every 6 hours.'), date('d.m. H:i', (int) $entry['since'])));
+            $entry['logTs'] = $now;
+            $changed = true;
+        }
+        if ($changed) {
+            $state[$key] = $entry;
+            $this->WriteAttributeString('QuellAusfall', json_encode($state));
+        }
+    }
+
+    private function fetchSucceeded(string $key): void
+    {
+        $state = json_decode($this->ReadAttributeString('QuellAusfall'), true);
+        if (is_array($state) && isset($state[$key])) {
+            unset($state[$key]);
+            $this->WriteAttributeString('QuellAusfall', json_encode($state));
+        }
     }
 
     /** true höchstens einmal je 6 Stunden und Speicher -- ein dauerhafter Ausfall soll sichtbar sein, aber nicht bei jeder Prüfung. */

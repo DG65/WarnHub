@@ -2,6 +2,21 @@
 
 Ältere Versionen: [CHANGELOG-Archiv.md](CHANGELOG-Archiv.md)
 
+## 1.23.1 (2026-12-13)
+
+Weniger Fehlermeldungen bei kurzen Aussetzern der Warnquellen. Praxis-Fund
+baslerleckerli, Symcon-Forum 13.12.2026: „Meteoalarm-Feed für switzerland
+nicht erreichbar“ rund 120-mal in zwei Tagen, etwa alle 10 Minuten.
+
+- Meteoalarm, BAFU, SED und Alertswiss melden einen fehlgeschlagenen Abruf
+  nur noch im Debug. Ins Meldungslog kommt er erst nach einer Stunde Ausfall
+  am Stück, dann höchstens alle 6 Stunden, mit Beginn des Ausfalls. Ein
+  erfolgreicher Abruf setzt das zurück. Neues Attribut `QuellAusfall`.
+- Meteoalarm-Abruf mit 30 s statt 20 s Zeitlimit (Schweizer Feed über 1 MB).
+- Typ-Spalte der Konsole: „WarnHub Warnmeldungen“ (Verbundregel 24.11.2026).
+- Prüfstand: neu `.tools/test-quellausfall.php` (12 Prüfungen, 2 Gegenproben
+  erkannt); test-locale prüft den lesbaren Typnamen.
+
 ## 1.23.0 (2026-11-22)
 
 Durchsage auf HomePods. Anfrage aus der Sitzung „AirPlay-Steuerung“,
