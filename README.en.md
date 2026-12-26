@@ -227,11 +227,17 @@ automatically found state variable (safety lock, see "Limitations" below).
   rain, `gewitter` thunderstorm, `schnee` snow, `hitze` heat, `rauch` smoke), independent of a
   real warning, the location filter and the minimum severity -- a pure actuator test. Available
   in the form as one button per alert type.
-- `WHUB_GetHistory($id, $limit = 100): string` -- JSON list of the most recently pushed warnings
-  AND all-clears (newest first, up to 500 entries stored). Stays a plain list; since 1.21.0 the
-  entries also carry the contract fields.
-- `WHUB_GetWarningHistory($id, $limit = 100, $sinceTs = 0): string` -- the same history as
-  warning contract 1.0, optionally only entries from `$sinceTs` (Unix time) on.
+- `WHUB_GetHistory($id, $limit): string` -- JSON list of the most recently pushed warnings
+  AND all-clears (newest first, up to 500 entries stored), e.g. `WHUB_GetHistory($id, 100)`.
+  Stays a plain list; since 1.21.0 the entries also carry the contract fields.
+- `WHUB_GetWarningHistory($id, $limit, $sinceTs): string` -- the same history as warning
+  contract 1.0; `$sinceTs` = 0 for all entries, otherwise only entries from that Unix time on,
+  e.g. `WHUB_GetWarningHistory($id, 100, 0)`.
+
+**From Symcon 10.0 on, always pass all parameters.** Symcon 10.0 checks the parameter count
+strictly and no longer knows default values for module functions: `WHUB_GetHistory($id)`
+without `$limit` fails there with "Wrong parameter count". Up to Symcon 9.1 the short form
+still worked.
 - `WHUB_SnoozePush($id, $minutes): string` -- pauses push notifications for the given duration.
   Detection, warning history and protective actions keep running unchanged. `WHUB_TestPush()` is
   exempt. Available in the form as buttons (1/4/24 h).

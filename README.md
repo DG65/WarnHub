@@ -260,12 +260,18 @@ diese Zeilen bleiben ohne automatisch gefundene Zustands-Variable ausnahmsweise 
   `gewitter`/`schnee`/`hitze`), unabhängig von einer echten Warnung, vom Standort-Filter und
   vom Mindest-Schweregrad -- reiner Aktor-Test. Im Formular als sechs Schaltflächen im
   Schutzaktionen-Panel verfügbar.
-- `WHUB_GetHistory($id, $limit = 100): string` -- JSON-Liste der zuletzt gepushten
+- `WHUB_GetHistory($id, $limit): string` -- JSON-Liste der zuletzt gepushten
   Warnungen UND Entwarnungen (newest first, bis zu 500 Einträge gespeichert, unabhängig
-  davon, ob Push gerade aktiv war) -- für eigene Auswertungen/Skripte. Bleibt eine reine
-  Liste; die Einträge tragen seit 1.21.0 zusätzlich die Vertragsfelder.
-- `WHUB_GetWarningHistory($id, $limit = 100, $sinceTs = 0): string` -- dieselbe Historie als
-  Warnungs-Vertrag 1.0, optional nur Einträge ab `$sinceTs` (Unix-Zeit).
+  davon, ob Push gerade aktiv war) -- für eigene Auswertungen/Skripte, z. B.
+  `WHUB_GetHistory($id, 100)`. Bleibt eine reine Liste; die Einträge tragen seit 1.21.0
+  zusätzlich die Vertragsfelder.
+- `WHUB_GetWarningHistory($id, $limit, $sinceTs): string` -- dieselbe Historie als
+  Warnungs-Vertrag 1.0; `$sinceTs` = 0 für alle Einträge, sonst nur Einträge ab dieser
+  Unix-Zeit, z. B. `WHUB_GetWarningHistory($id, 100, 0)`.
+
+**Ab Symcon 10.0 immer alle Parameter angeben.** Symcon 10.0 prüft die Zahl der Parameter
+streng und kennt bei Modulfunktionen keine Standardwerte mehr: `WHUB_GetHistory($id)` ohne
+`$limit` bricht dort mit „Wrong parameter count“ ab. Bis Symcon 9.1 ging die Kurzform noch.
 - `WHUB_SnoozePush($id, $minuten): string` -- pausiert die Push-Benachrichtigung für die
   angegebene Dauer (z. B. Urlaub, Feier, Nachtruhe). Erkennung, Warnungs-Historie und
   Schutzaktionen laufen unverändert weiter -- nur die Zustellung selbst pausiert.
