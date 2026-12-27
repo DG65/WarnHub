@@ -123,7 +123,7 @@ class WHUB_Geo
 
 class WarnHub extends IPSModule
 {
-    private const DOC_VERSION = '1.26.0';
+    private const DOC_VERSION = '1.27.0';
     private const LICENSE_URL = 'https://github.com/DG65/WarnHub/blob/main/LICENSE';
     private const PAYPAL_URL = 'https://paypal.me/DietmarGureth';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-warnhub-warn-und-alarmmeldungen-fuer-deutschland-oesterreich-und-die-schweiz-mit-umkreis-filter-push-und-schutzaktionen/144349';
@@ -203,7 +203,7 @@ class WarnHub extends IPSModule
     private const SOURCE_TOGGLE_PROPERTIES = [
         'QuelleNina', 'QuelleDwd', 'QuellePegelonline', 'QuelleBfsOdl', 'QuelleMeteoalarm',
         'QuelleGeosphereAt', 'QuelleBafuHydroCh', 'QuelleSedErdbebenCh', 'QuelleAlertSwissCh', 'QuelleWaldbrandDe', 'QuelleOzonDe',
-        'QuelleKonrad3d',
+        'QuelleKonrad3d', 'QuelleRegenradar',
     ];
 
     // Kachel-Visualisierung -- Symcons zweite, neuere Push-fähige Oberfläche
@@ -662,6 +662,23 @@ class WarnHub extends IPSModule
     // Unter diesem Tempo hat eine Zelle keine sinnvolle Zugrichtung.
     private const KONRAD3D_STATIONARY_KMH = 5.0;
 
+    // Regenradar (seit 1.27.0): DWD-Radarvorhersage RV (1 km, 5 Minuten, zwei
+    // Stunden voraus) über Bright Sky (brightsky.dev, freier Dienst, ohne
+    // Schlüssel). Der DWD selbst bietet RV nur als 2,9-MB-Tar-Datei mit
+    // Binärgittern alle 5 Minuten an -- je Standort fragt WarnHub stattdessen
+    // 3x3 km ab (rund 0,5 KB). Live geprüft 27.12.2026: Werte in 0,01 mm je
+    // 5 Minuten, Zeitstempel = Ende des Intervalls, "source" nennt den Lauf.
+    // Die gemessenen Schritte (vor dem Lauf) zeigen Radar-Störechos, etwa
+    // Windparks in Schleswig-Holstein: 0 und 46 mm/h im Wechsel auf einem
+    // Pixel. Ausgewertet werden deshalb nur die Vorhersageschritte, je Schritt
+    // der Median der 3x3 Pixel. Gleiches Radargitter wie KONRAD3D_BBOX.
+    private const BRIGHTSKY_RADAR_URL = 'https://api.brightsky.dev/radar';
+    // Ab 0,02 mm in 5 Minuten (0,24 mm/h) zählt ein Schritt als Regen.
+    private const RADAR_RAIN_MIN_MM = 0.02;
+    // Starkregen nach den DWD-Warnschwellen (mm in einer Stunde).
+    private const RADAR_HEAVY_RAIN_MM = ['Extreme' => 40.0, 'Severe' => 25.0, 'Moderate' => 15.0];
+    private const RADAR_MAX_AGE_SEC = 30 * 60;
+
     // BETA -- Hagelschutz-Signalbox der VKF (hagelschutz-einfach-automatisch.ch,
     // meteo.netitservices.com). Protokoll aus der offiziellen VKF-PDF-Doku UND
     // dem Quellcode des aktiven ioBroker-Adapters ice987987/ioBroker.hagelschutz
@@ -740,6 +757,9 @@ class WarnHub extends IPSModule
         $this->RegisterPropertyInteger('UbaOzonSchwelle', 3);
         // Gewitterzellen im Anflug (DWD KONRAD3D, seit 1.26.0) -- neu, deshalb aus.
         $this->RegisterPropertyBoolean('QuelleKonrad3d', false);
+        // Regenradar (DWD RV über Bright Sky, seit 1.27.0); Standort für die Variablen, leer = erster.
+        $this->RegisterPropertyBoolean('QuelleRegenradar', false);
+        $this->RegisterPropertyString('RegenradarStandort', '');
         $this->RegisterPropertyString('HagelschutzPollUrl', '');
         $this->RegisterPropertyInteger('WetterstationInstanceID', 0);
         $this->RegisterPropertyInteger('WetterstationWindVariableID', 0);
@@ -870,6 +890,10 @@ class WarnHub extends IPSModule
         $this->MaintainVariable('KachelKarte', $this->Translate('Tile (map)'), VARIABLETYPE_STRING, '~HTMLBox', 7, true);
         $this->MaintainVariable('KachelZamg', $this->Translate('Tile (ZAMG warning map, Austria)'), VARIABLETYPE_STRING, '~HTMLBox', 8, true);
         $this->MaintainVariable('KachelAlle', $this->Translate('Tile (all warnings)'), VARIABLETYPE_STRING, '~HTMLBox', 9, true);
+        // Regenradar (seit 1.27.0): nur solange die Quelle an ist.
+        $regenradar = $this->ReadPropertyBoolean('QuelleRegenradar');
+        $this->MaintainVariable('RegenInMinuten', $this->Translate('Rain in (minutes)'), VARIABLETYPE_INTEGER, '', 10, $regenradar);
+        $this->MaintainVariable('NiederschlagNaechsteStunde', $this->Translate('Precipitation next hour'), VARIABLETYPE_FLOAT, '~Rainfall', 11, $regenradar);
         // Direkt nach dem Übernehmen: eine umbenannte Standortzeile behält so
         // ihren Schlüssel (Abgleich über Koordinaten, siehe syncStandortKeys()).
         $this->syncStandortKeys();
@@ -1206,6 +1230,9 @@ class WarnHub extends IPSModule
                         ['type' => 'Label', 'caption' => $this->Translate('Uses the Federal Environment Agency (UBA) as the official source for ozone readings, explicitly ONLY ozone/summer smog -- no general air quality monitoring and no private indoor sensors (WarnHub is not meant for that, see forum discussion). Official 5-level scale (0 = very good to 4 = very poor), calculated from the hourly ozone concentration per measuring station (0-60 µg/m³ = level 0, ... above 240 µg/m³ = level 4).')],
                         ['type' => 'CheckBox', 'name' => 'QuelleKonrad3d', 'caption' => $this->Translate('Additionally approaching thunderstorm cells (DWD radar, KONRAD3D) -- warns when a tracked cell is expected within the radius of a location in the next hour')],
                         ['type' => 'Label', 'caption' => $this->Translate('The DWD tracks every thunderstorm cell in Germany and the border regions by radar and publishes its position, track and forecast for the next hour every 5 minutes. WarnHub reports a cell when, according to this track, it reaches the radius of a location -- with arrival time and direction, often before an official warning exists. Severity from the radar data: lightning only = low, heavy rain or gusts = medium, hail or gusts from 90 km/h = high, large hail or gusts from 118 km/h = extreme. Protective actions use the arrival time minus their lead time. Automatic radar analysis, not an official warning. Tip: a polling interval of 5 minutes, the data is renewed at that pace. During thunderstorms each file has about 15 KB per cell.')],
+                        ['type' => 'CheckBox', 'name' => 'QuelleRegenradar', 'caption' => $this->Translate('Additionally rain radar (DWD radar forecast for the next two hours, via Bright Sky) -- variables "Rain in (minutes)" and "Precipitation next hour", warning only for heavy rain')],
+                        ['type' => 'Select', 'name' => 'RegenradarStandort', 'caption' => $this->Translate('Location for the rain variables'), 'options' => $this->regenradarStandortOptions()],
+                        ['type' => 'Label', 'caption' => $this->Translate('The DWD forecasts precipitation from its radar data for the next two hours in 5-minute steps. WarnHub fills two variables for the chosen location: "Rain in (minutes)" (0 = it is raining now, -1 = no rain in the next two hours) and "Precipitation next hour" in mm -- for your own events, e.g. close the roof window or retract the awning 15 minutes before the rain. A warning only comes for heavy rain according to the DWD thresholds: from 15 mm in one hour medium, from 25 mm high, from 40 mm extreme, for every location. The data comes from Bright Sky (brightsky.dev), a free service that provides the DWD data; WarnHub sends it the coordinates of the locations rounded to about 1 km. Automatic radar analysis, not an official warning.')],
                     ],
                 ],
                 [
@@ -2374,6 +2401,9 @@ class WarnHub extends IPSModule
         ],
         '1.26.0' => [
             '⛈️ New source "Approaching thunderstorm cells" (Data sources > Germany, off by default): the DWD tracks every thunderstorm cell by radar and forecasts its track for the next hour. WarnHub reports a cell when it is expected within the radius of a location -- with arrival time and direction ("Thunderstorm cell from the west (60 km/h): hail"), often before an official warning exists. Protective actions start their lead time before the arrival. Also covers locations close to the German border. Automatic radar analysis, not an official warning.',
+        ],
+        '1.27.0' => [
+            '🌧️ New source "Rain radar" (Data sources > Germany, off by default): the DWD radar forecast for the next two hours fills two variables for a location of your choice -- "Rain in (minutes)" (0 = raining now, -1 = dry for two hours) and "Precipitation next hour" in mm -- for your own events, e.g. close the roof window 15 minutes before the rain. A warning only comes for heavy rain (from 15 mm in one hour), with the start time, so protective actions start in time. Data via Bright Sky (brightsky.dev).',
         ],
     ];
 
@@ -3620,7 +3650,8 @@ class WarnHub extends IPSModule
     /** Fehlgeschlagene Abrufe im laufenden Poll -- Poll() erkennt daran ausgefallene Quellen (SOURCE_OUTAGE_HOLD_SEC). */
     private int $httpFailures = 0;
 
-    private function httpGet(string $url, int $timeout = 20, ?string $userAgent = null): ?string
+    /** $compressed: gzip/br annehmen (Bright Sky verlangt das für sein Radar-Format "plain"); cURL entpackt selbst. */
+    private function httpGet(string $url, int $timeout = 20, ?string $userAgent = null, bool $compressed = false): ?string
     {
         if (!function_exists('curl_init')) {
             $this->LogError('httpGet', sprintf($this->Translate('cURL extension missing -- cannot fetch %s.'), $url));
@@ -3633,6 +3664,9 @@ class WarnHub extends IPSModule
         curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
         curl_setopt($ch, CURLOPT_USERAGENT, $userAgent ?? ('WarnHub/' . self::DOC_VERSION));
+        if ($compressed) {
+            curl_setopt($ch, CURLOPT_ENCODING, ''); // alle von cURL unterstützten Verfahren anbieten
+        }
         $resp = curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
@@ -6240,6 +6274,241 @@ class WarnHub extends IPSModule
     }
 
     // ----------------------------------------------------------------
+    //  Regenradar (DWD-Radarvorhersage RV über Bright Sky, seit 1.27.0)
+    //  Siehe Konstanten-Kommentar oben. Zwei Aufgaben: die Variablen "Regen in
+    //  (Minuten)" und "Niederschlag nächste Stunde" für EINEN Standort (für
+    //  eigene Ereignisse, kein Push), und eine Warnung nur bei Starkregen nach
+    //  den DWD-Schwellen, für jeden Standort.
+    // ----------------------------------------------------------------
+
+    private function fetchRegenradar(): array
+    {
+        $standorte = $this->konradStandorte(); // gleiches Radargitter, gleiche Abdeckung
+        if ($standorte === []) {
+            return [];
+        }
+        $now = time();
+        return $this->regenradarAuswerten($standorte, fn (float $lat, float $lon) => $this->httpGet($this->brightSkyRadarUrl($lat, $lon, $now), 20, null, true), $now);
+    }
+
+    /**
+     * Vom HTTP-Abruf getrennt, damit sich der Ablauf ohne Netzzugriff testen
+     * lässt. $holen(lat, lon) liefert die Antwort von Bright Sky oder null.
+     *
+     * @param array<int,array{0:array,1:array}> $standorte
+     */
+    private function regenradarAuswerten(array $standorte, callable $holen, int $now): array
+    {
+        $zielName = trim($this->ReadPropertyString('RegenradarStandort'));
+        $zielIndex = 0;
+        foreach ($standorte as $i => [$standort]) {
+            if ($zielName !== '' && $standort['Name'] === $zielName) {
+                $zielIndex = $i;
+                break;
+            }
+        }
+        $seen = json_decode($this->ReadAttributeString('SeenWarnings'), true) ?: [];
+        $abrufe = []; // je gerundeter Position nur ein Abruf
+        $out = [];
+        foreach ($standorte as $i => [$standort, $coords]) {
+            $key = sprintf('%.2F,%.2F', $coords['lat'], $coords['lon']);
+            if (!array_key_exists($key, $abrufe)) {
+                $body = $holen((float) $coords['lat'], (float) $coords['lon']);
+                $abrufe[$key] = $body !== null ? $this->parseBrightSkyRadar($body, $now) : null;
+            }
+            $parsed = $abrufe[$key];
+            if ($parsed === null) {
+                continue;
+            }
+            $summary = $this->regenradarSummary($parsed, $now);
+            if ($i === $zielIndex) {
+                $this->SetValue('RegenInMinuten', $summary['rainInMin']);
+                $this->SetValue('NiederschlagNaechsteStunde', $summary['mmNextHour']);
+            }
+            $aktiv = isset($seen[$this->warningEpisodeKey(['source' => 'regenradar', 'event' => $this->Translate('Heavy rain (radar)')], $standort['Name'])]);
+            $rec = $this->regenradarWarning($summary, $standort, $coords, $now, $aktiv);
+            if ($rec !== null) {
+                $out[] = $rec;
+            }
+        }
+        return $out;
+    }
+
+    /** Auf 0,01 Grad gerundet (rund 1 km, so fein ist das Radar ohnehin): letzte Stunde bis zwei Stunden voraus, 3x3 km. */
+    private function brightSkyRadarUrl(float $lat, float $lon, int $now): string
+    {
+        return self::BRIGHTSKY_RADAR_URL . '?' . http_build_query([
+            'lat' => sprintf('%.2F', $lat),
+            'lon' => sprintf('%.2F', $lon),
+            'distance' => 1000,
+            'format' => 'plain',
+            'date' => gmdate('Y-m-d\TH:i:00\Z', $now - 600),
+            'last_date' => gmdate('Y-m-d\TH:i:00\Z', $now + 7800),
+        ]);
+    }
+
+    /**
+     * Vorhersageschritte des neuesten Laufs: ['run' => Laufzeit, 'steps' =>
+     * [['ts' => Intervallende, 'mm' => Median der Pixel in mm je 5 Minuten]]].
+     * null bei unlesbarer Antwort oder zu altem Lauf.
+     */
+    private function parseBrightSkyRadar(string $body, int $now): ?array
+    {
+        $json = json_decode($body, true);
+        if (!is_array($json) || !isset($json['radar']) || !is_array($json['radar'])) {
+            return null;
+        }
+        $records = [];
+        $run = 0;
+        foreach ($json['radar'] as $r) {
+            $ts = $this->capTimestamp($r['timestamp'] ?? null);
+            $source = (string) ($r['source'] ?? '');
+            $runTs = $this->capTimestamp(substr($source, (int) strrpos($source, '::') + 2));
+            if ($ts === null || $runTs === null || !is_array($r['precipitation_5'] ?? null)) {
+                continue;
+            }
+            $werte = [];
+            array_walk_recursive($r['precipitation_5'], function ($v) use (&$werte) {
+                $werte[] = max(0, (int) $v);
+            });
+            if ($werte === []) {
+                continue;
+            }
+            sort($werte);
+            // Median (bei gerader Anzahl der untere): ein einzelnes Störecho zählt nicht.
+            $records[] = ['ts' => $ts, 'run' => $runTs, 'mm' => $werte[intdiv(count($werte) - 1, 2)] / 100];
+            $run = max($run, $runTs);
+        }
+        if ($run === 0) {
+            return null;
+        }
+        if ($now - $run > self::RADAR_MAX_AGE_SEC) {
+            $this->SendDebug('fetchRegenradar', 'Neuester Radarlauf vom ' . date('d.m.Y H:i', $run) . ' ist zu alt -- keine aktuelle Vorhersage.', 0);
+            return null;
+        }
+        $steps = [];
+        foreach ($records as $rec) {
+            if ($rec['run'] === $run && $rec['ts'] > $run) {
+                $steps[] = ['ts' => $rec['ts'], 'mm' => $rec['mm']];
+            }
+        }
+        usort($steps, fn ($a, $b) => $a['ts'] <=> $b['ts']);
+        return ['run' => $run, 'steps' => $steps];
+    }
+
+    /**
+     * Kennzahlen aus den Vorhersageschritten: Minuten bis Regen (-1 = keiner,
+     * 0 = regnet jetzt), Menge der nächsten Stunde, die größte Stundenmenge
+     * (gleitend über 12 Schritte) mit Beginn und Ende dieses Regens.
+     */
+    private function regenradarSummary(array $parsed, int $now): array
+    {
+        $steps = $parsed['steps'];
+        $rainStart = null;
+        $mmNextHour = 0.0;
+        $peakMm5 = 0.0;
+        foreach ($steps as $s) {
+            if ($rainStart === null && $s['mm'] >= self::RADAR_RAIN_MIN_MM && $s['ts'] > $now) {
+                $rainStart = $s['ts'] - 300;
+            }
+            if ($s['ts'] > $now && $s['ts'] - 300 < $now + 3600) {
+                $mmNextHour += $s['mm'];
+            }
+        }
+        $bestSum = 0.0;
+        $bestIdx = null;
+        $n = count($steps);
+        for ($i = 0; $i < $n; $i++) {
+            $sum = 0.0;
+            for ($j = $i; $j < min($n, $i + 12); $j++) {
+                $sum += $steps[$j]['mm'];
+            }
+            if ($sum > $bestSum) {
+                $bestSum = $sum;
+                $bestIdx = $i;
+            }
+        }
+        $heavyStart = null;
+        $heavyEnd = null;
+        if ($bestIdx !== null) {
+            for ($j = $bestIdx; $j < $n; $j++) {
+                if ($steps[$j]['mm'] >= self::RADAR_RAIN_MIN_MM) {
+                    $heavyStart ??= $steps[$j]['ts'] - 300;
+                    $heavyEnd = $steps[$j]['ts'];
+                    $peakMm5 = max($peakMm5, $steps[$j]['mm']);
+                } elseif ($heavyStart !== null) {
+                    break;
+                }
+            }
+        }
+        return [
+            'run' => (int) $parsed['run'],
+            'rainInMin' => $rainStart === null ? -1 : max(0, (int) round(($rainStart - $now) / 60)),
+            'rainStartTs' => $rainStart,
+            'mmNextHour' => round($mmNextHour, 1),
+            'maxHourMm' => round($bestSum, 1),
+            'heavyStartTs' => $heavyStart,
+            'heavyEndTs' => $heavyEnd,
+            'peakMmH' => round($peakMm5 * 12, 1),
+        ];
+    }
+
+    /** Warnung nur bei Starkregen (DWD-Schwellen); schon gemeldet: 70 % der Schwelle halten die Meldung, damit sie nicht flackert. */
+    private function regenradarWarning(array $summary, array $standort, array $coords, int $now, bool $aktiv = false): ?array
+    {
+        $faktor = $aktiv ? 0.7 : 1.0;
+        $severity = null;
+        foreach (self::RADAR_HEAVY_RAIN_MM as $sev => $mm) {
+            if ($summary['maxHourMm'] >= $mm * ($sev === 'Moderate' ? $faktor : 1.0)) {
+                $severity = $sev;
+                break;
+            }
+        }
+        if ($severity === null || $summary['heavyStartTs'] === null) {
+            return null;
+        }
+        $onsetTs = max((int) $summary['heavyStartTs'], (int) $summary['run']);
+        $menge = (int) round($summary['maxHourMm']);
+        return [
+            'identifier' => 'regenradar-' . $summary['run'],
+            'source' => 'regenradar',
+            'category' => 'starkregen',
+            'hazard' => 'heavy_rain',
+            'msgType' => 'Alert',
+            'event' => $this->Translate('Heavy rain (radar)'),
+            'headline' => sprintf($this->Translate('Heavy rain according to radar: up to %d mm in one hour'), $menge),
+            'description' => sprintf(
+                $this->Translate('Rain radar (DWD radar forecast via Bright Sky, as of %1$s): heavy rain from %2$s, up to about %3$d mm in one hour, at its peak %4$d mm/h.'),
+                date('H:i', (int) $summary['run']),
+                date('H:i', $onsetTs),
+                $menge,
+                (int) round($summary['peakMmH'])
+            ) . ' ' . $this->Translate('Automatic radar analysis, not an official warning -- the radar forecast reaches two hours ahead.'),
+            'instruction' => '',
+            'severity' => $severity,
+            'effective' => date('c', (int) $summary['run']),
+            'onset' => date('c', $onsetTs),
+            'expires' => date('c', max((int) $summary['heavyEndTs'], $onsetTs) + 600),
+            'areaDesc' => $standort['Name'],
+            'rings' => [],
+            'forStandort' => $standort['Name'],
+            'circles' => [['lat' => $coords['lat'], 'lon' => $coords['lon'], 'radiusKm' => 1.0]],
+        ];
+    }
+
+    /** Auswahl für "Standort für die Regen-Variablen": leer = erster Standort. */
+    private function regenradarStandortOptions(): array
+    {
+        $options = [['caption' => $this->Translate('First location'), 'value' => '']];
+        foreach ($this->decodeStandorte() as $s) {
+            if ($s['Name'] !== '') {
+                $options[] = ['caption' => $s['Name'], 'value' => $s['Name']];
+            }
+        }
+        return $options;
+    }
+
+    // ----------------------------------------------------------------
     //  Abfragezyklus: Poll, Matching, Push, Schutzaktionen
     // ----------------------------------------------------------------
 
@@ -6312,6 +6581,9 @@ class WarnHub extends IPSModule
         }
         if ($this->ReadPropertyBoolean('QuelleKonrad3d')) {
             $warnings = array_merge($warnings, $this->fetchFromSource('konrad3d_de', fn () => $this->fetchKonrad3d(), $failedSources));
+        }
+        if ($this->ReadPropertyBoolean('QuelleRegenradar')) {
+            $warnings = array_merge($warnings, $this->fetchFromSource('regenradar', fn () => $this->fetchRegenradar(), $failedSources));
         }
         if ($this->ReadPropertyString('HagelschutzPollUrl') !== '') {
             $warnings = array_merge($warnings, $this->fetchFromSource('hagelschutz_ch', fn () => $this->fetchHagelschutzCh(), $failedSources));

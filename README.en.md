@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModule-blue)
-![Module version](https://img.shields.io/badge/Module-1.26.0-informational)
+![Module version](https://img.shields.io/badge/Module-1.27.0-informational)
 ![Symcon version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Donate-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -94,6 +94,21 @@ WarnHub bundles official warnings from several sources that can be switched on i
   ends silently. Also covers locations in Austria, Switzerland and other neighbouring countries
   close to the German border, as far as the German radar reaches. Tip: a polling interval of 5
   minutes, the data is renewed at that pace.
+- **Rain radar** (DWD radar forecast RV via Bright Sky, `api.brightsky.dev`, since 1.27.0) --
+  optional, off by default. The DWD forecasts precipitation from its radar data for the next two
+  hours in 5-minute steps at 1 km resolution. WarnHub fills two variables for one location:
+  **Rain in (minutes)** (0 = it is raining now, -1 = no rain in the next two hours) and
+  **Precipitation next hour** in mm. They are meant for your own events, e.g. "close the roof
+  window when rain is 15 minutes or less away" -- there is no push for this. Which location fills
+  the variables is set under "Location for the rain variables" (empty = first location). A
+  **warning** only comes for heavy rain according to the DWD thresholds, for every location: from
+  15 mm in one hour medium, from 25 mm high, from 40 mm extreme, with the start time ("Heavy rain
+  according to radar: up to 20 mm in one hour", "Starts … (in 20 min)"). Protective actions with
+  the category heavy rain start their lead time before the start. Each step uses the median of
+  the 3 × 3 km around the location, so single clutter echoes (e.g. from wind farms) do not fake
+  rain. Bright Sky is a free service that prepares the open DWD data; WarnHub sends it the
+  coordinates of the locations rounded to about 1 km, about 0.5 KB per location and download.
+  Tip: a polling interval of 5 minutes.
 - **Own weather station** -- optional, independent of all other sources: triggers as soon as the
   locally measured wind gust or rain rate exceeds your own threshold. Both have three thresholds
   (Moderate/Severe/Extreme -- wind default 40/65/90 km/h, rain default 15/25/40 mm/h, both based
@@ -430,6 +445,10 @@ All tiles are updated automatically after every check, without any setup.
   recalculates at every check. The radar only knows a new cell once it sees it. During
   thunderstorms a file is about 15 KB per cell (about 1.5 MB per download with 100 cells);
   without thunderstorms it is 4 KB.
+- The rain radar is an automatic radar analysis, not an official warning. The forecast moves the
+  measured rain field; showers that have yet to form are unknown to it, and thunderstorm rain is
+  often underestimated -- the source "Approaching thunderstorm cells" covers thunderstorms. If
+  Bright Sky fails or the forecast is older than 30 minutes, the variables keep their last value.
 - The VKF hail protection connection is **BETA and untested** (see above).
 - Telegram and Pushover push are **not verified live** for lack of my own bot/account -- the
   functions called (`TB_SendMessage` and `TUPO_SendMessage`) come directly from the real source

@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Modul Version](https://img.shields.io/badge/Modul-1.26.0-informational)
+![Modul Version](https://img.shields.io/badge/Modul-1.27.0-informational)
 ![Symcon Version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Spenden-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -95,6 +95,23 @@ WarnHub bündelt amtliche Warnmeldungen aus mehreren, einzeln zuschaltbaren Quel
   Zelle ab, endet die Meldung still. Gilt auch für Standorte in Österreich, der Schweiz
   und den Nachbarländern nahe der deutschen Grenze, soweit das deutsche Radar reicht.
   Tipp: Prüfintervall 5 Minuten, in diesem Takt kommen die Daten neu.
+- **Regenradar** (DWD-Radarvorhersage RV über Bright Sky, `api.brightsky.dev`, seit
+  1.27.0) -- optional, Standard aus. Der DWD sagt aus seinen Radardaten den Niederschlag
+  für die nächsten zwei Stunden in 5-Minuten-Schritten auf 1 km genau voraus. WarnHub füllt
+  damit für einen Standort zwei Variablen: **Regen in (Minuten)** (0 = es regnet jetzt,
+  -1 = in den nächsten zwei Stunden kein Regen) und **Niederschlag nächste Stunde** in mm.
+  Die sind für eigene Ereignisse gedacht, etwa „Dachfenster schließen, wenn Regen in
+  höchstens 15 Minuten“ oder „Wäsche reinholen“ -- dafür gibt es keinen Push. Welcher
+  Standort die Variablen füllt, steht unter „Standort für die Regen-Variablen“ (leer =
+  erster Standort). Eine **Warnung** kommt nur bei Starkregen nach den DWD-Schwellen, für
+  jeden Standort: ab 15 mm in einer Stunde mittel, ab 25 mm hoch, ab 40 mm extrem, mit
+  Beginnzeit („Starkregen laut Radar: bis 20 mm in einer Stunde“, „Beginnt … (in 20 Min.)“).
+  Schutzaktionen mit der Kategorie Starkregen starten ihren Vorlauf vor dem Beginn.
+  Ausgewertet wird je Schritt der Median der 3 × 3 km um den Standort, damit einzelne
+  Störechos (etwa von Windparks) keinen Regen vortäuschen. Bright Sky ist ein freier
+  Dienst, der die offenen DWD-Daten aufbereitet; WarnHub schickt ihm die Koordinaten der
+  Standorte auf etwa 1 km gerundet, je Standort rund 0,5 KB pro Abruf. Tipp: Prüfintervall
+  5 Minuten.
 - **Eigene Wetterstation** -- optional, unabhängig von allen übrigen Quellen: löst aus,
   sobald die lokal gemessene Windböe oder Regenrate den eigenen Schwellwert überschreitet.
   Beide gestuft in je drei Schwellwerten (Moderate/Severe/Extreme -- Wind Standard 40/65/90
@@ -516,6 +533,11 @@ echtes WebFront nicht selbst gegenprüfbar -- Rückmeldungen willkommen.
   Neu entstehende Zellen kennt das Radar erst, wenn es sie sieht. Während einer
   Gewitterlage ist eine Datei rund 15 KB je Zelle groß (bei 100 Zellen also etwa 1,5 MB
   je Abruf); ohne Gewitter sind es 4 KB.
+- Das Regenradar ist eine automatische Radarauswertung, keine amtliche Warnung. Die
+  Vorhersage verschiebt das gemessene Regenfeld; Schauer, die erst entstehen, kennt sie
+  nicht, und Gewitterregen wird oft unterschätzt -- für Gewitter ist die Quelle
+  „Gewitterzellen im Anflug“ gedacht. Fällt Bright Sky aus oder ist die Vorhersage älter als
+  30 Minuten, bleiben die Variablen auf dem letzten Wert stehen.
 - Die VKF-Hagelschutz-Anbindung ist **BETA und ungetestet**: das Protokoll ist aus der
   offiziellen VKF-Dokumentation und dem Quellcode eines aktiven Community-Adapters gebaut,
   aber mangels eigener Signalbox nicht live gegengeprüft -- anders als jede andere Quelle in

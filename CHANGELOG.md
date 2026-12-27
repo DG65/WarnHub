@@ -2,6 +2,39 @@
 
 Ältere Versionen: [CHANGELOG-Archiv.md](CHANGELOG-Archiv.md)
 
+## 1.27.0 (2026-12-27)
+
+Regenradar. Kandidat aus der Umschau vom 26.12.2026, Dietmars Auftrag 27.12.:
+„Mach mit dem Radar-Nowcast weiter“.
+
+- Neue Quelle `regenradar` (Datenquellen > Deutschland, `QuelleRegenradar`,
+  Standard aus): DWD-Radarvorhersage RV (1 km, 5 Minuten, zwei Stunden voraus)
+  über Bright Sky (`api.brightsky.dev/radar`, ohne Schlüssel). Der DWD selbst
+  bietet RV nur als 2,9-MB-Tar mit Binärgittern alle 5 Minuten an; Bright Sky
+  liefert 3 × 3 km je Standort, rund 0,5 KB. Format live geprüft: Werte in
+  0,01 mm je 5 Minuten, `source` nennt den Lauf.
+- Bright Sky verlangt für `format=plain` eine komprimierte Antwort (sonst
+  HTTP 400). `httpGet()` hat dafür den neuen Schalter `$compressed`
+  (`CURLOPT_ENCODING ''`); alle übrigen Quellen bleiben unverändert.
+- Ausgewertet werden nur die Vorhersageschritte des neuesten Laufs, je Schritt
+  der Median der 9 Pixel. Grund: die Messschritte zeigten am 27.12. in
+  Schleswig-Holstein Störechos (0 und 46 mm/h im Wechsel auf einem Pixel).
+  Lauf älter als 30 Minuten = keine Vorhersage.
+- Variablen `RegenInMinuten` (0 = regnet jetzt, -1 = trocken) und
+  `NiederschlagNaechsteStunde` (`~Rainfall`) für einen Standort
+  (`RegenradarStandort`, leer = erster); nur angelegt, solange die Quelle an
+  ist. Kein Push dafür. Abruf gescheitert = Variablen bleiben stehen.
+- Warnung nur bei Starkregen (größte gleitende Stundenmenge, DWD-Schwellen
+  15/25/40 mm), für jeden Standort, festes Ereignis „Starkregen (Radar)“,
+  Kategorie Starkregen, Beginn = erster Regenschritt, Ende + 10 Minuten.
+  Schon gemeldet: 70 % der Mittel-Schwelle halten die Meldung.
+- Standorte im selben Kilometer teilen sich einen Abruf. Abdeckung wie
+  KONRAD3D (gleiches Radargitter).
+- Prüfstand `.tools/test-regenradar.php` (38 Prüfungen) mit drei echten
+  Bright-Sky-Antworten vom 27.12.2026 (`.tools/regenradar/`, öffentliche Orte).
+  Gegenprobe (Maximum statt Median, Messschritte mitgezählt, ein Abruf je
+  Standort): 13 Fehler erkannt. Alle 43 Prüfstände grün.
+
 ## 1.26.0 (2026-12-27)
 
 Gewitterzellen im Anflug. Kandidat aus der Umschau vom 26.12.2026, Dietmars
