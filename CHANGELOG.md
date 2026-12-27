@@ -2,6 +2,23 @@
 
 Ältere Versionen: [CHANGELOG-Archiv.md](CHANGELOG-Archiv.md)
 
+## 1.24.1 (2026-12-27)
+
+Mobile Standorte ohne Position. Fund der IPSView-Sitzung auf Privat
+(27.12.2026): zwei mobile Standorte, deren Geofency-Variablen noch nie
+beschrieben wurden, standen auf 0/0 und erschienen in der Kartenkachel als
+grüne Punkte im Golf von Guinea, also „keine Warnung“.
+
+- `resolveStandortCoords()` liefert zusätzlich `known` (falsch bei 0/0).
+- Abgleich: ein Standort ohne Position wird übersprungen, ebenso die
+  Länderermittlung für Meteoalarm, GeoSphere, Waldbrandindex und die
+  Länder-Links (keine Nominatim-Abfrage für 0/0).
+- Kartenkachel: kein Punkt, stattdessen „📍 Position unbekannt: …“ unter der
+  Karte; nur Standorte ohne Position = Hinweis statt leerer Karte.
+- Statuszeile „Mobile Standorte“ warnt (⚠️) mit Variablen-IDs und Quelle.
+- Prüfstand: neu `.tools/test-position-unbekannt.php` (12 Prüfungen,
+  2 Gegenproben erkannt).
+
 ## 1.24.0 (2026-12-27)
 
 Countdown, Schutzaktionen im Push und Ausnahmen der Ruhezeit. Ideen aus der

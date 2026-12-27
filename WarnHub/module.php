@@ -123,7 +123,7 @@ class WHUB_Geo
 
 class WarnHub extends IPSModule
 {
-    private const DOC_VERSION = '1.24.0';
+    private const DOC_VERSION = '1.24.1';
     private const LICENSE_URL = 'https://github.com/DG65/WarnHub/blob/main/LICENSE';
     private const PAYPAL_URL = 'https://paypal.me/DietmarGureth';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-warnhub-warn-und-alarmmeldungen-fuer-deutschland-oesterreich-und-die-schweiz-mit-umkreis-filter-push-und-schutzaktionen/144349';
@@ -2156,6 +2156,19 @@ class WarnHub extends IPSModule
             $lonOk = $lonVar > 0 && @IPS_VariableExists($lonVar);
             if ($latOk && $lonOk) {
                 $quelle = (string) (@IPS_GetName((int) @IPS_GetParent($latVar)) ?: '');
+                if (abs((float) @GetValue($latVar)) <= 1e-6 && abs((float) @GetValue($lonVar)) <= 1e-6) {
+                    // Seit 1.24.1: 0/0 = noch keine Position, kein Abgleich.
+                    $alleOk = false;
+                    $teile[] = sprintf(
+                        $this->Translate('%s%s: position unknown -- variables #%d/#%d („%s“) are 0/0, the source has not delivered a position yet. WarnHub checks no warnings for this location until then.'),
+                        $name,
+                        $inaktiv,
+                        $latVar,
+                        $lonVar,
+                        $quelle
+                    );
+                    continue;
+                }
                 $teile[] = sprintf(
                     $this->Translate('%s%s: %s / %s (🔗 automatically from „%s“, variables #%d/#%d)'),
                     $name,
@@ -2327,6 +2340,9 @@ class WarnHub extends IPSModule
             '🌙 Quiet hours: new exceptions per alert type -- civil protection (MoWaS, KATWARN, BIWAPP, Alertswiss), flood and smoke can come through at night regardless of severity, as push and as announcement. Off by default.',
             'Symcon 10.0: WHUB_GetHistory() and WHUB_GetWarningHistory() need all parameters there, e.g. WHUB_GetWarningHistory($id, 100, 0). The documentation now shows them that way.',
         ],
+        '1.24.1' => [
+            'Mobile locations without a position: if the live variables are still 0/0 (the source has never sent a position), WarnHub now treats the position as unknown -- no check for this location, no green pin in the Atlantic on the map tile but a note below the map, and a warning in the status line of the "Locations" section.',
+        ],
     ];
 
     private function NewsBanner(): ?array
@@ -2460,7 +2476,24 @@ class WarnHub extends IPSModule
         if ($standort['QuellVarLon'] > 0 && @IPS_VariableExists($standort['QuellVarLon'])) {
             $lon = (float) GetValue($standort['QuellVarLon']);
         }
-        return ['lat' => $lat, 'lon' => $lon];
+        // 0/0 ("Null Island" im Golf von Guinea) ist praktisch immer "noch
+        // keine Position": eine frisch angelegte Live-Standort-Variable hat
+        // den Wert 0, bis die Quelle erstmals schreibt (Fund der IPSView-
+        // Sitzung 27.12.2026 auf Privat: zwei mobile Standorte auf 0/0,
+        // in der Karte als grüne Punkte = "keine Warnung").
+        return ['lat' => $lat, 'lon' => $lon, 'known' => abs($lat) > 1e-6 || abs($lon) > 1e-6];
+    }
+
+    /** Aktive Standorte, deren Position gerade unbekannt ist (0/0), als Namensliste. */
+    private function standorteOhnePosition(): array
+    {
+        $namen = [];
+        foreach ($this->decodeStandorte() as $s) {
+            if ($s['Aktiv'] && $s['Name'] !== '' && !$this->resolveStandortCoords($s)['known']) {
+                $namen[] = $s['Name'];
+            }
+        }
+        return $namen;
     }
 
     /** Ein Standort gilt als "mobil", sobald mindestens eine Live-Standort-Variable gebunden ist (siehe resolveStandortCoords()). */
@@ -3058,7 +3091,7 @@ class WarnHub extends IPSModule
                 continue;
             }
             $coords = $this->resolveStandortCoords($standort);
-            if ($coords['lat'] === 0.0 && $coords['lon'] === 0.0) {
+            if (!$coords['known']) {
                 continue;
             }
             $geo = $this->reverseGeocodeStandort($coords['lat'], $coords['lon']);
@@ -4628,6 +4661,9 @@ class WarnHub extends IPSModule
         $slugs = [];
         foreach ($standorte as $s) {
             $coords = $this->resolveStandortCoords($s);
+            if (!$coords['known']) {
+                continue;
+            }
             $geo = $this->reverseGeocodeStandort($coords['lat'], $coords['lon']);
             $slug = self::METEOALARM_COUNTRY_SLUGS[$geo['countryCode']] ?? null;
             if ($slug === null
@@ -4774,6 +4810,9 @@ class WarnHub extends IPSModule
         $out = [];
         foreach ($standorte as $s) {
             $coords = $this->resolveStandortCoords($s);
+            if (!$coords['known']) {
+                continue;
+            }
             $geo = $this->reverseGeocodeStandort($coords['lat'], $coords['lon']);
             if ($geo['countryCode'] !== 'at') {
                 continue;
@@ -5241,7 +5280,7 @@ class WarnHub extends IPSModule
         $standorteDe = [];
         foreach (array_filter($this->decodeStandorte(), fn ($s) => $s['Aktiv'] && $s['Name'] !== '') as $standort) {
             $coords = $this->resolveStandortCoords($standort);
-            if ($this->reverseGeocodeStandort($coords['lat'], $coords['lon'])['countryCode'] === 'de') {
+            if ($coords['known'] && $this->reverseGeocodeStandort($coords['lat'], $coords['lon'])['countryCode'] === 'de') {
                 $standorteDe[] = [$standort, $coords];
             }
         }
@@ -6188,6 +6227,9 @@ class WarnHub extends IPSModule
                 $standortKey = $standortKeys[$standort['Name']] ?? '';
                 $vertrag = ['standortKey' => $standortKey, 'hazard' => $hazard, 'onsetTs' => $onsetTs, 'expiresTs' => $expiresTs];
                 $coords = $this->resolveStandortCoords($standort);
+                if (!$coords['known']) {
+                    continue; // Position unbekannt (0/0) -- kein Abgleich, Hinweis im Formular
+                }
                 $pushZiele = $this->parsePushZielNames($standort['PushZielFilter']);
 
                 $hasGeo = count($w['rings']) > 0 || count($w['circles']) > 0;
@@ -7763,13 +7805,34 @@ HTML;
         }
 
         $markers = [];
+        $ohnePosition = [];
         foreach ($standorte as $standort) {
             $coords = $this->resolveStandortCoords($standort);
+            if (!$coords['known']) {
+                // Kein Punkt bei 0/0 -- grün hieße dort "keine Warnung",
+                // obwohl WarnHub für diesen Standort gar nicht prüfen kann.
+                $ohnePosition[] = $standort['Name'];
+                continue;
+            }
             $ownActive = array_values(array_filter($active, fn ($w) => ($w['standort'] ?? '') === $standort['Name']));
             $top = count($ownActive) > 0 ? $this->highestActiveSeverity($ownActive) : null;
             $color = $top !== null ? (self::TILE_SEVERITY_COLOR[$top['severity']] ?? self::TILE_SEVERITY_COLOR['Unknown']) : self::TILE_COLOR_OK;
             $markers[] = ['name' => $standort['Name'], 'lat' => $coords['lat'], 'lon' => $coords['lon'], 'color' => $color];
         }
+        $tOhnePos = count($ohnePosition) > 0
+            ? htmlspecialchars(sprintf($this->Translate('📍 Position unknown: %s'), implode(', ', $ohnePosition)))
+            : '';
+        if ($markers === []) {
+            return $this->tileStyleBlock() . <<<HTML
+<div class="whub-status">
+  <div class="whub-empty">
+    <div class="whub-empty-icon">🗺️</div>
+    <div class="whub-empty-text">{$tOhnePos}</div>
+  </div>
+</div>
+HTML;
+        }
+        $ohnePosHtml = $tOhnePos !== '' ? '<div class="whub-map-unknown" style="font-size:0.8em;opacity:0.75;padding:2px 8px 6px;">' . $tOhnePos . '</div>' : '';
         $markersJson = json_encode($markers, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
         $mapId = 'whubmap' . substr(md5((string) $this->InstanceID), 0, 10);
         // 0 = automatisch (height:100%, übernimmt die Höhe der umgebenden
@@ -7786,6 +7849,7 @@ HTML;
 <div class="whub-status" style="padding:0;overflow:hidden;display:flex;flex-direction:column;height:{$heightCss};min-height:220px;">
   <div id="{$mapId}" style="width:100%;flex:1 1 auto;min-height:160px;"></div>
   <div id="{$mapId}legend" class="whub-map-legend"></div>
+  {$ohnePosHtml}
   <script>
   (function(){
     var el = document.getElementById('{$mapId}');
