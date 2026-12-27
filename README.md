@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Modul Version](https://img.shields.io/badge/Modul-1.24.1-informational)
+![Modul Version](https://img.shields.io/badge/Modul-1.25.0-informational)
 ![Symcon Version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Spenden-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -375,7 +375,10 @@ einfach im Objektbaum in den Bereich des WebFronts verlinken:
   Ereignis, Standort, Gültigkeitsende), bis zu 8 gleichzeitig (nach Schweregrad sortiert, die
   wichtigsten zuerst), darüber ein "+N weitere"-Hinweis.
 - **Kachel (Alle Warnungen)** -- wie "Kachel (Übersicht)", aber OHNE 8er-Deckel: scrollbare
-  Liste ALLER aktiven Warnungen, ebenfalls nach Schweregrad sortiert. Jede Karte hat einen
+  Liste ALLER aktiven Warnungen, ebenfalls nach Schweregrad sortiert. Dieselbe Warnung für
+  mehrere Standorte steht seit 1.25.0 als **eine** Karte mit allen Standortnamen da („Zuhause,
+  Garage (2 km entfernt), Auto · bis 18:00 Uhr“); gleich heißt gleiche Quelle, Meldung,
+  Schweregrad, Beginn, Ende und Text. Jede Karte hat einen
   eigenen "✕"-Button zum Ausblenden, dazu eine Filterleiste mit einem Chip je aktuell
   vorkommendem Ereignistyp ("🚫 Waldbrandgefahr" etc.) zum gezielten Ausblenden ganzer Typen --
   beides rein im jeweiligen Browser gemerkt (localStorage, wie das Zoom-/Fokus-Merken bei

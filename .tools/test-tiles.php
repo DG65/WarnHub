@@ -358,7 +358,11 @@ check('ohne aktive Warnung: keine Filterleiste/kein Ausblenden-Skript geladen', 
 
 $vieleFuerAlle = [];
 for ($i = 0; $i < 12; $i++) {
-    $vieleFuerAlle[] = ['identifier' => 'a' . $i, 'standort' => 'Standort ' . $i, 'event' => 'Sturm', 'headline' => '', 'severity' => 'Moderate', 'category' => 'sturm', 'source' => 'test', 'expires' => null];
+    // Je eigene Überschrift: seit 1.25.0 fasst die Kachel INHALTSGLEICHE
+    // Warnungen mehrerer Standorte zu einer Karte zusammen (eigener
+    // Prüfstand test-alle-warnungen-gruppen.php) -- hier sollen es 12
+    // verschiedene Warnungen sein.
+    $vieleFuerAlle[] = ['identifier' => 'a' . $i, 'standort' => 'Standort ' . $i, 'event' => 'Sturm', 'headline' => 'Sturm Nr. ' . $i, 'severity' => 'Moderate', 'category' => 'sturm', 'source' => 'test', 'expires' => null];
 }
 // Wichtigste Warnung absichtlich ganz hinten UND mit einem eigenen,
 // abweichenden Ereignistyp (für den Filter-Chip-Test) sowie

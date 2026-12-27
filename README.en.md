@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModule-blue)
-![Module version](https://img.shields.io/badge/Module-1.24.1-informational)
+![Module version](https://img.shields.io/badge/Module-1.25.0-informational)
 ![Symcon version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Donate-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -339,7 +339,10 @@ link them into the WebFront area in the object tree:
   distance for matches within the radius, end of validity), up to 8 at a time (sorted by
   severity, most important first), with a "+N more" hint above that.
 - **Tile (all warnings)** -- like "Tile (overview)", but WITHOUT the cap of 8: scrollable list of
-  ALL active warnings, also sorted by severity. Each card has its own "✕" button to hide it, plus
+  ALL active warnings, also sorted by severity. Since 1.25.0 the same warning for several
+  locations appears as **one** card naming all locations ("Home, Garage (2 km away), Car · until
+  18:00"); same means same source, message, severity, start, end and text. Each card has its own
+  "✕" button to hide it, plus
   a filter bar with one chip per event type currently present -- both remembered only in the
   respective browser (localStorage), no feedback channel to Symcon. Affects only this display --
   push, warning history and protective actions keep running server-side on the full list. Each

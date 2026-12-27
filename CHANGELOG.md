@@ -2,6 +2,25 @@
 
 Ältere Versionen: [CHANGELOG-Archiv.md](CHANGELOG-Archiv.md)
 
+## 1.25.0 (2026-12-27)
+
+Eine Karte je Warnung in „Alle Warnungen“. Vorschlag der IPSView-Sitzung
+(27.12.2026, dreimal „Sturmböen“ für Mein Standort, Kohlekasten,
+Schneeflocke), Dietmars Auftrag: „Bau die Zusammenfassung doppelter
+Warnungen in ‚Alle Warnungen‘“.
+
+- `groupSameWarnings()`: gleiche Quelle, Ereignis, Überschrift, Schweregrad,
+  Beginn, Ende, Handlungsempfehlung und Beschreibung = eine Karte. Die
+  Unterzeile nennt alle Standorte, Entfernungen in Klammern; ein einzelner
+  Standort sieht aus wie bisher.
+- `data-key` bleibt der Schlüssel des ersten Standorts (fremde Skripte wie die
+  IPSView-Seite „Warnungen“ lesen ihn), neu `data-keys` mit allen Schlüsseln.
+  Ausblenden trifft die ganze Gruppe; ein früher je Standort ausgeblendeter
+  Schlüssel blendet die Gruppe weiter aus (unter Node nachgeprüft).
+- Prüfstand: neu `.tools/test-alle-warnungen-gruppen.php` (13 Prüfungen,
+  Gegenprobe ohne Gruppierung: 5 erkannt); test-tiles nutzt für die
+  12-Warnungen-Liste jetzt verschiedene Überschriften.
+
 ## 1.24.1 (2026-12-27)
 
 Mobile Standorte ohne Position. Fund der IPSView-Sitzung auf Privat

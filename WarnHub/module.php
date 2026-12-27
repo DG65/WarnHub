@@ -123,7 +123,7 @@ class WHUB_Geo
 
 class WarnHub extends IPSModule
 {
-    private const DOC_VERSION = '1.24.1';
+    private const DOC_VERSION = '1.25.0';
     private const LICENSE_URL = 'https://github.com/DG65/WarnHub/blob/main/LICENSE';
     private const PAYPAL_URL = 'https://paypal.me/DietmarGureth';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-warnhub-warn-und-alarmmeldungen-fuer-deutschland-oesterreich-und-die-schweiz-mit-umkreis-filter-push-und-schutzaktionen/144349';
@@ -2342,6 +2342,9 @@ class WarnHub extends IPSModule
         ],
         '1.24.1' => [
             'Mobile locations without a position: if the live variables are still 0/0 (the source has never sent a position), WarnHub now treats the position as unknown -- no check for this location, no green pin in the Atlantic on the map tile but a note below the map, and a warning in the status line of the "Locations" section.',
+        ],
+        '1.25.0' => [
+            'Tile "All warnings": the same warning for several locations now appears as one card naming all locations ("Home, Garage (2 km away), Car · until 18:00") instead of once per location. Hiding a card hides it for all its locations.',
         ],
     ];
 
@@ -7474,14 +7477,28 @@ HTML;
 
         $eventTypes = [];
         $cards = '';
-        foreach ($sortedActive as $w) {
+        foreach ($this->groupSameWarnings($sortedActive) as $gruppe) {
+            $w = $gruppe['w'];
             $severity = $w['severity'] ?? 'Unknown';
             $color = self::TILE_SEVERITY_COLOR[$severity] ?? self::TILE_SEVERITY_COLOR['Unknown'];
             $icon = self::SEVERITY_ICON[$severity] ?? 'ℹ️';
             $eventRaw = trim($w['event'] ?? '') !== '' ? $w['event'] : $this->Translate('Warning');
             $eventLabel = htmlspecialchars(mb_convert_case(mb_strtolower($eventRaw), MB_CASE_TITLE));
             $eventTypes[$eventRaw] = true;
-            $sub = htmlspecialchars($w['standort'] ?? '') . $this->tileDistanceSuffix($w) . $this->tileWindowSuffix($w, time());
+            // Eine Karte je Warnung (seit 1.25.0): dieselbe Warnung für
+            // mehrere Standorte nennt alle Standorte in der Unterzeile,
+            // eine Entfernung steht dann in Klammern hinter dem Namen.
+            if (count($gruppe['eintraege']) === 1) {
+                $sub = htmlspecialchars($w['standort'] ?? '') . $this->tileDistanceSuffix($w);
+            } else {
+                $namen = [];
+                foreach ($gruppe['eintraege'] as $e) {
+                    $abstand = $this->tileDistanceSuffix($e);
+                    $namen[] = htmlspecialchars($e['standort'] ?? '') . ($abstand !== '' ? ' (' . substr($abstand, strlen(' · ')) . ')' : '');
+                }
+                $sub = implode(', ', $namen);
+            }
+            $sub .= $this->tileWindowSuffix($w, time());
             // Laufender Countdown (seit 1.24.0), rechnet im Browser weiter --
             // die Kachel selbst wird nur bei jeder Prüfung neu geschrieben.
             $cdOnset = $this->capTimestamp($w['onset'] ?? null) ?? 0;
@@ -7493,7 +7510,13 @@ HTML;
             // dieselbe Warnung an DIESEM Standort bleibt über Prüfungen
             // hinweg stabil identifizierbar, auch wenn sie an einem anderen
             // Standort ebenfalls aktiv ist (eigener Schlüssel je Standort).
+            // data-key bleibt der Schlüssel des ersten Standorts (darauf
+            // verlassen sich fremde Skripte, z. B. die IPSView-Seite
+            // "Warnungen"); data-keys trägt alle Schlüssel der Gruppe, damit
+            // Ausblenden die ganze Gruppe trifft und ein früher je Standort
+            // ausgeblendeter Schlüssel weiter wirkt.
             $key = htmlspecialchars(($w['identifier'] ?? '') . '|' . ($w['standort'] ?? ''));
+            $keysAttr = htmlspecialchars((string) json_encode(array_map(fn ($e) => ($e['identifier'] ?? '') . '|' . ($e['standort'] ?? ''), $gruppe['eintraege']), JSON_UNESCAPED_UNICODE));
             $eventAttr = htmlspecialchars($eventRaw);
 
             // Push-Benachrichtigungen kappen laut Symcon-Doku hart bei
@@ -7537,7 +7560,7 @@ HTML;
             $chevron = $hasDetail ? '<span class="whub-card-chevron">›</span>' : '';
 
             $cards .= <<<HTML
-<div class="whub-card{$expandableClass}{$expandedClass}" data-key="{$key}" data-event="{$eventAttr}" style="border-left-color:{$color};position:relative;padding-right:36px;">
+<div class="whub-card{$expandableClass}{$expandedClass}" data-key="{$key}" data-keys="{$keysAttr}" data-event="{$eventAttr}" style="border-left-color:{$color};position:relative;padding-right:36px;">
   <div class="whub-card-icon">{$icon}</div>
   <div class="whub-card-body">
     <div class="whub-card-title">{$eventLabel}{$chevron}</div>
@@ -7596,14 +7619,21 @@ HTML;
 
     // Gespeicherte Ausblend-Schlüssel, die es jetzt gar nicht mehr gibt
     // (Warnung inzwischen abgelaufen), aufräumen statt für immer behalten.
-    var currentKeys = cards.map(function (c) { return c.getAttribute('data-key'); });
+    // Seit 1.25.0 kann eine Karte mehrere Standorte tragen (data-keys).
+    function keysOf(c) {
+      var k = [];
+      try { k = JSON.parse(c.getAttribute('data-keys') || '[]'); } catch (e) {}
+      return Array.isArray(k) && k.length ? k : [c.getAttribute('data-key')];
+    }
+    var currentKeys = [];
+    cards.forEach(function (c) { currentKeys = currentKeys.concat(keysOf(c)); });
     dismissed = dismissed.filter(function (k) { return currentKeys.indexOf(k) !== -1; });
     try { localStorage.setItem(dismissKey, JSON.stringify(dismissed)); } catch (e) {}
 
     function applyVisibility() {
       var anyVisible = false;
       cards.forEach(function (c) {
-        var hide = dismissed.indexOf(c.getAttribute('data-key')) !== -1 || muted.indexOf(c.getAttribute('data-event')) !== -1;
+        var hide = keysOf(c).some(function (k) { return dismissed.indexOf(k) !== -1; }) || muted.indexOf(c.getAttribute('data-event')) !== -1;
         c.hidden = hide;
         if (!hide) { anyVisible = true; }
       });
@@ -7620,8 +7650,9 @@ HTML;
       if (btn) {
         btn.addEventListener('click', function (e) {
           e.stopPropagation(); // nicht gleichzeitig die Detailansicht auf-/zuklappen
-          var key = c.getAttribute('data-key');
-          if (dismissed.indexOf(key) === -1) { dismissed.push(key); }
+          keysOf(c).forEach(function (key) {
+            if (dismissed.indexOf(key) === -1) { dismissed.push(key); }
+          });
           try { localStorage.setItem(dismissKey, JSON.stringify(dismissed)); } catch (e2) {}
           applyVisibility();
         });
@@ -7694,6 +7725,34 @@ HTML;
   </script>
 </div>
 HTML;
+    }
+
+    /**
+     * Fasst dieselbe Warnung für mehrere Standorte zu einer Gruppe zusammen
+     * (seit 1.25.0, Vorschlag der IPSView-Sitzung 27.12.2026: dreimal
+     * "Sturmböen" für drei Standorte am selben Ort). Gleich heißt: gleiche
+     * Quelle, Ereignis, Überschrift, Schweregrad, Beginn, Ende und Texte
+     * (strenger als beim gebündelten Push, queuePush(), der Quelle, Beginn
+     * und Beschreibung nicht vergleicht). Reihenfolge bleibt die der Eingabe
+     * (nach Schweregrad sortiert).
+     *
+     * @return array<int,array{w:array,eintraege:array<int,array>}>
+     */
+    private function groupSameWarnings(array $warnungen): array
+    {
+        $gruppen = [];
+        foreach ($warnungen as $w) {
+            $key = implode("\x1f", [
+                (string) ($w['source'] ?? ''), (string) ($w['event'] ?? ''), (string) ($w['headline'] ?? ''),
+                (string) ($w['severity'] ?? ''), (string) ($w['onset'] ?? ''), (string) ($w['effective'] ?? ''),
+                (string) ($w['expires'] ?? ''), (string) ($w['instruction'] ?? ''), md5((string) ($w['description'] ?? '')),
+            ]);
+            if (!isset($gruppen[$key])) {
+                $gruppen[$key] = ['w' => $w, 'eintraege' => []];
+            }
+            $gruppen[$key]['eintraege'][] = $w;
+        }
+        return array_values($gruppen);
     }
 
     /**
