@@ -2,6 +2,41 @@
 
 Ältere Versionen: [CHANGELOG-Archiv.md](CHANGELOG-Archiv.md)
 
+## 1.28.0 (2026-12-27)
+
+Einrichtungsassistent. Kandidat aus der Umschau vom 26.12.2026 („Symcon 9.1/10.0
+trimmen, neuer Assistent“), Dietmars Auftrag 27.12.: „Ja, bau den
+Einrichtungsassistenten“.
+
+- PopupAlert mit fünf Seiten (Standort, Datenquellen, Benachrichtigung,
+  Schutzaktionen, Zusammenfassung), nur ab Symcon 9.1 (`IPS_GetKernelVersion`);
+  Mindestversion bleibt 9.0, darunter ist das Formular unverändert. Öffnet sich
+  von selbst, solange kein Standort gespeichert ist; Knopf oben im Panel
+  „Standorte“.
+- Regeln aus SUITE.md „Einrichtungsassistent“ umgesetzt: feste Seitenfolge;
+  jede Seite merkt ihre Werte beim „Weiter“ im Attribut `WizardEntwurf`;
+  Seitenskripte nur mit Feldern der eigenen Seite; UpdateFormField in den
+  Seiten nur auf Text-, Zahl- und Kontrollkästchen-Felder; alle Parameter
+  ausgeschrieben; kein IPS_SetProperty.
+- Quellen nach Land (Nominatim, gecacht wie für Meteoalarm): DE NINA+DWD,
+  AT GeoSphere+Meteoalarm, CH Alertswiss+BAFU+Meteoalarm, sonst Meteoalarm.
+  Neue Instanz: genau die Empfehlung; eingerichtete Instanz: nichts wird
+  abgeschaltet. Land unbekannt: Quellen bleiben wie eingestellt.
+- „OK“ schreibt nur ins offene Formular, wie die Knöpfe „Standort aus Symcon“
+  und „Push-Ziele suchen“ (dieser Schreibweg in die Standortliste ist auf
+  Privat belegt). Standort und gefundene Fahrzeuge in EINEM Schreibvorgang
+  (`mobileStandortRows()` aus `DiscoverMobileStandorte()` herausgelöst),
+  vollständige Zeilen. Fester Standort unter 200 m daneben = ändern statt
+  doppelt. Push-Ziele und Schutzaktionen über die vorhandenen Suchen.
+- Prüfstand `.tools/test-assistent.php` (63 Prüfungen): führt die Seitenskripte
+  wie Symcon aus (nur eigene Felder, fremde Variable = Fehler, exakte
+  Parameterzahl), schreibt jedes UpdateFormField mit. Gegenprobe (fremde
+  Variable, Doppelanlage, Quellen abschalten, Versionsweiche weg): 10 Fehler
+  erkannt. Alle 44 Prüfstände grün.
+- **Nicht am Gerät geprüft:** Darstellung des Assistenten in der Console und
+  ob „Änderungen übernehmen“ die ausgefüllten Felder speichert (SUITE.md
+  Regel 4: vor der Freigabe an einer Testinstanz prüfen).
+
 ## 1.27.0 (2026-12-27)
 
 Regenradar. Kandidat aus der Umschau vom 26.12.2026, Dietmars Auftrag 27.12.:

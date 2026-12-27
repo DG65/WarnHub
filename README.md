@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Modul Version](https://img.shields.io/badge/Modul-1.27.0-informational)
+![Modul Version](https://img.shields.io/badge/Modul-1.28.0-informational)
 ![Symcon Version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Spenden-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -264,6 +264,25 @@ Danach eine neue Instanz vom Typ **WarnHub** anlegen.
 
 ## Einrichtung
 
+**Einrichtungsassistent (ab Symcon 9.1, seit 1.28.0):** Bei einer neuen Instanz öffnet sich
+beim ersten Öffnen des Formulars ein Assistent mit fünf Schritten; später startet ihn der
+Knopf „🧙 Einrichtungsassistent“ oben im Panel „Standorte“.
+
+1. **Standort:** Name, Punkt auf der Karte (vorbelegt mit dem Symcon-Standort), Umkreis,
+   Schweregrad. Auf Wunsch werden Fahrzeuge als mobile Standorte gesucht.
+2. **Datenquellen:** Das Land des Standorts wird über OpenStreetMap bestimmt, die passenden
+   Quellen sind angehakt (Deutschland: NINA und DWD; Österreich: GeoSphere Austria und
+   Meteoalarm; Schweiz: Alertswiss, BAFU und Meteoalarm; sonst Meteoalarm). Bei einer schon
+   eingerichteten Instanz schaltet der Assistent nichts ab, er hakt nur zusätzlich an.
+3. **Benachrichtigung:** Push an oder aus, gefundene Push-Ziele eintragen, Ruhezeit.
+4. **Schutzaktionen:** auf Wunsch Geräte suchen (siehe unten), Vorlauf.
+5. **Zusammenfassung:** „OK“ füllt das Formular aus, gespeichert wird erst mit
+   „Änderungen übernehmen“. Liegt schon ein fester Standort an derselben Stelle (unter
+   200 m), ändert der Assistent ihn, statt ihn doppelt anzulegen.
+
+Mit Symcon 9.0 gibt es den Assistenten nicht; die Einrichtung läuft dann wie folgt von Hand,
+und auch ab 9.1 geht jeder Schritt weiterhin direkt im Formular:
+
 1. Mindestens einen Standort anlegen -- mehrere Wege stehen zur Wahl: Knopf "Standort aus
    Symcon-Systemeinstellungen übernehmen" (liest die Kern-Instanz "Standort"), Adress-/
    PLZ-Suche über OpenStreetMap Nominatim, Punkt auf der Karte auswählen, oder Knopf
@@ -328,6 +347,9 @@ streng und kennt bei Modulfunktionen keine Standardwerte mehr: `WHUB_GetHistory(
   `WHUB_TestPush()` bleibt davon ausgenommen. Im Formular als Schaltflächen (1/4/24 Std.)
   verfügbar.
 - `WHUB_CancelSnooze($id): string` -- hebt eine laufende Push-Pause vorzeitig auf.
+- `WHUB_Wizard…` (Oeffnen, Pruefen, Merken, Zurueck, Uebernehmen) gehören zum
+  Einrichtungsassistenten und sind nur fürs Formular gedacht, kein Vertrag -- bitte nicht
+  aus eigenen Skripten aufrufen.
 
 ### Warnungs-Vertrag 1.0 (für Skripte und andere Module)
 

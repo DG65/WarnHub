@@ -123,7 +123,7 @@ class WHUB_Geo
 
 class WarnHub extends IPSModule
 {
-    private const DOC_VERSION = '1.27.0';
+    private const DOC_VERSION = '1.28.0';
     private const LICENSE_URL = 'https://github.com/DG65/WarnHub/blob/main/LICENSE';
     private const PAYPAL_URL = 'https://paypal.me/DietmarGureth';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-warnhub-warn-und-alarmmeldungen-fuer-deutschland-oesterreich-und-die-schweiz-mit-umkreis-filter-push-und-schutzaktionen/144349';
@@ -833,6 +833,8 @@ class WarnHub extends IPSModule
         $this->RegisterAttributeString('UbaCache', '{}');
         // Letzte KONRAD3D-Datei (Bezugszeit + gewitterrelevante Zellen), siehe konradCellsCurrent().
         $this->RegisterAttributeString('Konrad3dCache', '{}');
+        // Zwischenspeicher des Einrichtungsassistenten (seit 1.28.0), je Seite beim "Weiter" geschrieben.
+        $this->RegisterAttributeString('WizardEntwurf', '{}');
         $this->RegisterAttributeString('QuellAusfall', '{}');
         $this->RegisterAttributeBoolean('PurposeIntroGone', false);
         $this->RegisterAttributeString('SeenNews', '');
@@ -1043,6 +1045,13 @@ class WarnHub extends IPSModule
             ],
         ];
 
+        // Einrichtungsassistent (seit 1.28.0, nur ab Symcon 9.1) -- öffnet sich
+        // von selbst, solange kein Standort gespeichert ist.
+        $wizard = $this->wizardAvailable();
+        if ($wizard) {
+            $form['elements'][] = $this->wizardForm();
+        }
+
         $expStandorte = $this->getPanelExpandedState('Standorte', true);
         $free['standorte'] = [
             'type' => 'ExpansionPanel',
@@ -1051,6 +1060,7 @@ class WarnHub extends IPSModule
             'onClick' => $this->rememberPanelOnClick('Standorte', $expStandorte),
             'items' => [
                 ['type' => 'Label', 'caption' => $this->Translate('Each location only receives warnings if a message lies within the given radius and reaches at least the selected severity. Several locations are possible (e.g. your own home + second home/relatives).')],
+                ['type' => 'Button', 'visible' => $wizard, 'caption' => $this->Translate('🧙 Setup assistant (location, sources, push, protective actions)'), 'onClick' => 'WHUB_WizardOeffnen($id);'],
                 [
                     'type' => 'Button',
                     'caption' => $this->Translate('📍 Take location from Symcon system settings'),
@@ -2405,6 +2415,9 @@ class WarnHub extends IPSModule
         '1.27.0' => [
             '🌧️ New source "Rain radar" (Data sources > Germany, off by default): the DWD radar forecast for the next two hours fills two variables for a location of your choice -- "Rain in (minutes)" (0 = raining now, -1 = dry for two hours) and "Precipitation next hour" in mm -- for your own events, e.g. close the roof window 15 minutes before the rain. A warning only comes for heavy rain (from 15 mm in one hour), with the start time, so protective actions start in time. Data via Bright Sky (brightsky.dev).',
         ],
+        '1.28.0' => [
+            '🧙 New: setup assistant (Symcon 9.1 or newer). It opens by itself for a new instance and otherwise via the button at the top of "Locations": five steps for location, data sources (the matching ones for the country are ticked), push, protective actions and a summary. It only fills in the form -- you save with "Apply changes" as usual. Nothing changes with Symcon 9.0.',
+        ],
     ];
 
     private function NewsBanner(): ?array
@@ -3224,7 +3237,26 @@ class WarnHub extends IPSModule
      */
     public function DiscoverMobileStandorte(): string
     {
-        $rows = $this->decodeStandorte();
+        [$rows, $added] = $this->mobileStandortRows($this->decodeStandorte());
+        $this->UpdateFormField('Standorte', 'values', json_encode($rows));
+        $this->UpdateFormField('Standorte', 'rowCount', $this->listRowCount(count($rows)));
+        $this->setStatusLabel('MobileStandorteStatusLabel', $this->mobileStandorteStatusLine($rows));
+        if ($added === 0) {
+            return $this->Translate('ℹ️ No new vehicle/location variable pairs found (searched: Tessie "Fahrzeugposition", Geofency "Current Latitude/Longitude", Stellantis, Smartcar, BMW ConnectedDrive, Hyundai/Kia Bluelink, OVMS native).');
+        }
+        return sprintf($this->Translate('✅ %d mobile location(s) found and linked to the live variables -- please check radius/severity, then click „Apply" below.'), $added);
+    }
+
+    /**
+     * Ergänzt $rows um neu gefundene mobile Standorte (siehe
+     * DiscoverMobileStandorte()), schreibt nichts. Seit 1.28.0 eigene
+     * Funktion, damit der Einrichtungsassistent Standort und Fahrzeuge in
+     * EINEM Schreibvorgang ins Formular bringt.
+     *
+     * @return array{0:array,1:int} [Zeilen, Anzahl neu]
+     */
+    private function mobileStandortRows(array $rows): array
+    {
         $knownPairs = [];
         foreach ($rows as $r) {
             if ($r['QuellVarLat'] > 0 && $r['QuellVarLon'] > 0) {
@@ -3308,14 +3340,7 @@ class WarnHub extends IPSModule
             $knownPairs[$latID . '|' . $lonID] = true;
             $added++;
         }
-
-        $this->UpdateFormField('Standorte', 'values', json_encode($rows));
-        $this->UpdateFormField('Standorte', 'rowCount', $this->listRowCount(count($rows)));
-        $this->setStatusLabel('MobileStandorteStatusLabel', $this->mobileStandorteStatusLine($rows));
-        if ($added === 0) {
-            return $this->Translate('ℹ️ No new vehicle/location variable pairs found (searched: Tessie "Fahrzeugposition", Geofency "Current Latitude/Longitude", Stellantis, Smartcar, BMW ConnectedDrive, Hyundai/Kia Bluelink, OVMS native).');
-        }
-        return sprintf($this->Translate('✅ %d mobile location(s) found and linked to the live variables -- please check radius/severity, then click „Apply" below.'), $added);
+        return [$rows, $added];
     }
 
     /**
@@ -6271,6 +6296,399 @@ class WarnHub extends IPSModule
             'forStandort' => $standort['Name'],
             'circles' => [['lat' => $coords['lat'], 'lon' => $coords['lon'], 'radiusKm' => 1.0]],
         ];
+    }
+
+    // ----------------------------------------------------------------
+    //  Einrichtungsassistent (seit 1.28.0, nur ab Symcon 9.1: PopupAlert
+    //  mit mehreren Seiten; darunter bleibt das Formular wie bisher).
+    //  Dietmar 27.12.2026: "Ja, bau den Einrichtungsassistenten".
+    //  Regeln aus SUITE.md "Einrichtungsassistent" (Prognose/Verschattung):
+    //  feste Seitenfolge, Werte jeder Seite beim "Weiter" (onConfirm) ins
+    //  Attribut WizardEntwurf, Seitenskripte nur mit Variablen der eigenen
+    //  Seite, UpdateFormField in den Seiten nur auf einfache Felder, alle
+    //  Parameter ausgeschrieben. Der Assistent speichert nichts selbst: er
+    //  füllt am Ende das Formular (wie die Knöpfe "Standort aus Symcon",
+    //  "Push-Ziele suchen" -- dieser Schreibweg in die Standortliste ist auf
+    //  Privat belegt, Zeile "Mein Standort (aus Symcon)"), der Nutzer
+    //  bestätigt mit "Änderungen übernehmen". Die WHUB_Wizard*-Funktionen
+    //  sind fürs Formular da, kein Vertrag.
+    // ----------------------------------------------------------------
+
+    /** Kontrollkästchen der Quellenseite => Eigenschaft. */
+    private const WIZARD_SOURCES = [
+        'WizNina' => 'QuelleNina', 'WizDwd' => 'QuelleDwd', 'WizPegel' => 'QuellePegelonline',
+        'WizKonrad' => 'QuelleKonrad3d', 'WizRegen' => 'QuelleRegenradar',
+        'WizGeosphere' => 'QuelleGeosphereAt',
+        'WizAlertswiss' => 'QuelleAlertSwissCh', 'WizBafu' => 'QuelleBafuHydroCh',
+        'WizMeteoalarm' => 'QuelleMeteoalarm',
+    ];
+    /** Empfehlung je Land (Ländercode aus OpenStreetMap); jedes andere Land: Meteoalarm. */
+    private const WIZARD_COUNTRY_SOURCES = [
+        'de' => ['WizNina', 'WizDwd'],
+        'at' => ['WizGeosphere', 'WizMeteoalarm'],
+        'ch' => ['WizAlertswiss', 'WizBafu', 'WizMeteoalarm'],
+    ];
+
+    /** Mehrseitige Popups gibt es ab Symcon 9.1; vorher bleibt das gewohnte Formular. */
+    private function wizardAvailable(): bool
+    {
+        return function_exists('IPS_GetKernelVersion') && version_compare((string) @IPS_GetKernelVersion(), '9.1', '>=');
+    }
+
+    /** Kurzname einer Quelle (Kästchen der Quellenseite). */
+    private function wizardSourceCaption(string $feld): string
+    {
+        return match ($feld) {
+            'WizNina' => $this->Translate('NINA (civil protection, DWD, floods)'),
+            'WizDwd' => $this->Translate('DWD weather warnings (more detail)'),
+            'WizPegel' => $this->Translate('Water levels (PEGELONLINE)'),
+            'WizKonrad' => $this->Translate('Approaching thunderstorm cells'),
+            'WizRegen' => $this->Translate('Rain radar (rain in minutes)'),
+            'WizGeosphere' => $this->Translate('GeoSphere Austria warnings'),
+            'WizAlertswiss' => $this->Translate('Alertswiss (civil protection)'),
+            'WizBafu' => $this->Translate('BAFU flood danger'),
+            'WizMeteoalarm' => $this->Translate('Meteoalarm (39 European countries)'),
+            default => $feld,
+        };
+    }
+
+    /** Ausdruck für ein Seitenskript: SelectLocation kommt je nach Console als Text oder Objekt. */
+    private static function wizardOrtScript(): string
+    {
+        return '(is_string($WizOrt) ? $WizOrt : json_encode($WizOrt))';
+    }
+
+    /** PopupAlert mit allen Seiten. Öffnet sich von selbst, solange kein Standort gespeichert ist. */
+    private function wizardForm(): array
+    {
+        $offen = $this->decodeStandorte() === [];
+        if ($offen) {
+            $this->WriteAttributeString('WizardEntwurf', '{}'); // öffnet sich von selbst: neuer Durchgang
+        }
+        $ort = self::wizardOrtScript();
+        $quelle = function (string $feld): array {
+            return ['type' => 'CheckBox', 'name' => $feld, 'caption' => $this->wizardSourceCaption($feld), 'value' => $this->ReadPropertyBoolean(self::WIZARD_SOURCES[$feld])];
+        };
+        $quellenJson = [];
+        foreach (array_keys(self::WIZARD_SOURCES) as $feld) {
+            $quellenJson[] = '"' . $feld . '" => (bool) $' . $feld;
+        }
+        $neueZiele = [];
+        $bekannt = array_column($this->decodeWebFronts(), 'InstanceID');
+        foreach ($this->discoverPushTargets() as $ziel) {
+            if (!in_array($ziel['InstanceID'], $bekannt, true)) {
+                $neueZiele[] = $ziel['Name'];
+            }
+        }
+        $zieleText = $neueZiele === []
+            ? $this->Translate('No new push targets found in this system (WebFront, tile visualization, Telegram, Pushover, e-mail, HomePod).')
+            : sprintf($this->Translate('Found in this system: %s.'), implode(', ', array_slice($neueZiele, 0, 8)) . (count($neueZiele) > 8 ? ' …' : ''));
+
+        $seiten = [
+            [
+                'name' => 'standort', 'caption' => $this->Translate('Step 1 of 5 · Location'),
+                'items' => [
+                    ['type' => 'Label', 'caption' => $this->Translate('This assistant sets up WarnHub in five steps. It only fills in the form -- nothing is saved until you click "Apply changes" at the end.')],
+                    ['type' => 'ValidationTextBox', 'name' => 'WizName', 'caption' => $this->Translate('Name of the location'), 'value' => $this->Translate('Home')],
+                    ['type' => 'SelectLocation', 'name' => 'WizOrt', 'caption' => $this->Translate('Location on the map'), 'value' => $this->mapDefaultLocation()],
+                    ['type' => 'Label', 'caption' => $this->getSystemLocation() !== null
+                        ? $this->Translate('The point comes from the Symcon location (core instances). Move it if the location is somewhere else.')
+                        : $this->Translate('Please move the point to the location -- there is no Symcon location set up yet.')],
+                    ['type' => 'NumberSpinner', 'name' => 'WizRadius', 'caption' => $this->Translate('Radius'), 'value' => 20, 'digits' => 1, 'minimum' => 1, 'maximum' => 200, 'suffix' => ' km'],
+                    ['type' => 'Label', 'caption' => $this->Translate('A warning counts for this location if its area lies within this radius. 10 to 20 km is a good start.')],
+                    ['type' => 'Select', 'name' => 'WizSchwere', 'caption' => $this->Translate('Report from severity'), 'options' => $this->severityOptions(), 'value' => 2],
+                    ['type' => 'CheckBox', 'name' => 'WizMobil', 'caption' => $this->Translate('Also add vehicles as locations'), 'value' => false],
+                    ['type' => 'Label', 'caption' => $this->Translate('Searches for position variables of Tessie, Geofency, Stellantis, Smartcar, BMW ConnectedDrive, Hyundai/Kia Bluelink and OVMS. Each match becomes a location of its own that moves with the vehicle.')],
+                ],
+                'validate' => 'return WHUB_WizardPruefen($id, "standort", json_encode(["name" => (string) $WizName, "ort" => ' . $ort . ', "radius" => (float) $WizRadius]));',
+                'onConfirm' => 'WHUB_WizardMerken($id, "standort", json_encode(["name" => (string) $WizName, "ort" => ' . $ort . ', "radius" => (float) $WizRadius, "schwere" => (int) $WizSchwere, "mobil" => (bool) $WizMobil]));',
+                'onUndo' => 'WHUB_WizardZurueck($id, "standort");',
+            ],
+            [
+                'name' => 'quellen', 'caption' => $this->Translate('Step 2 of 5 · Data sources'),
+                'items' => [
+                    ['type' => 'Label', 'name' => 'WizLandInfo', 'caption' => ''],
+                    ['type' => 'Label', 'caption' => '🇩🇪 ' . $this->Translate('Germany')],
+                    $quelle('WizNina'), $quelle('WizDwd'), $quelle('WizPegel'), $quelle('WizKonrad'), $quelle('WizRegen'),
+                    ['type' => 'Label', 'caption' => '🇦🇹 ' . $this->Translate('Austria')],
+                    $quelle('WizGeosphere'),
+                    ['type' => 'Label', 'caption' => '🇨🇭 ' . $this->Translate('Switzerland')],
+                    $quelle('WizAlertswiss'), $quelle('WizBafu'),
+                    ['type' => 'Label', 'caption' => '🇪🇺 ' . $this->Translate('Europe (also for trips abroad)')],
+                    $quelle('WizMeteoalarm'),
+                    ['type' => 'Label', 'caption' => $this->Translate('More sources (radioactivity, forest fire, ozone, earthquakes, your own weather station) are in the panel "Data sources".')],
+                ],
+                'onConfirm' => 'WHUB_WizardMerken($id, "quellen", json_encode([' . implode(', ', $quellenJson) . ']));',
+                'onUndo' => 'WHUB_WizardZurueck($id, "quellen");',
+            ],
+            [
+                'name' => 'push', 'caption' => $this->Translate('Step 3 of 5 · Notification'),
+                'items' => [
+                    ['type' => 'CheckBox', 'name' => 'WizPush', 'caption' => $this->Translate('Send push notifications'), 'value' => $this->ReadPropertyBoolean('PushAktiv')],
+                    ['type' => 'CheckBox', 'name' => 'WizZiele', 'caption' => $this->Translate('Add the push targets found'), 'value' => true],
+                    ['type' => 'Label', 'caption' => $zieleText],
+                    ['type' => 'Label', 'caption' => $this->Translate('E-mail and HomePod announcements are added switched off: e-mail still needs a recipient, an announcement in the room is something you switch on deliberately.')],
+                    ['type' => 'NumberSpinner', 'name' => 'WizRuheVon', 'caption' => $this->Translate('Quiet hours from'), 'value' => $this->ReadPropertyInteger('RuhezeitVon'), 'minimum' => 0, 'maximum' => 23, 'suffix' => ':00'],
+                    ['type' => 'NumberSpinner', 'name' => 'WizRuheBis', 'caption' => $this->Translate('Quiet hours until'), 'value' => $this->ReadPropertyInteger('RuhezeitBis'), 'minimum' => 0, 'maximum' => 23, 'suffix' => ':00'],
+                    ['type' => 'Label', 'caption' => $this->Translate('During the quiet hours less severe warnings come without sound or wait until the morning; which ones still come through is set in the panel "Notification".')],
+                ],
+                'onConfirm' => 'WHUB_WizardMerken($id, "push", json_encode(["push" => (bool) $WizPush, "ziele" => (bool) $WizZiele, "von" => (int) $WizRuheVon, "bis" => (int) $WizRuheBis]));',
+                'onUndo' => 'WHUB_WizardZurueck($id, "push");',
+            ],
+            [
+                'name' => 'schutz', 'caption' => $this->Translate('Step 4 of 5 · Protective actions'),
+                'items' => [
+                    ['type' => 'Label', 'caption' => $this->Translate('Protective actions move devices before a warning starts, e.g. retract the awning before a storm or close the garage door before hail. They are optional.')],
+                    ['type' => 'CheckBox', 'name' => 'WizSchutz', 'caption' => $this->Translate('Search devices for protective actions'), 'value' => false],
+                    ['type' => 'Label', 'caption' => $this->Translate('Finds instances and variables with "Raffstore", "Jalousie", "Markise", "Garage", "Fenster schließen", "Heckklappe" or "Sirene" in the name. They come into the list "Protective actions" switched on -- check every row there before you click "Apply changes", and switch off what should not move.')],
+                    ['type' => 'NumberSpinner', 'name' => 'WizVorlauf', 'caption' => $this->Translate('Lead time before the start'), 'value' => $this->ReadPropertyInteger('SchutzaktionVorlaufMinuten'), 'minimum' => 0, 'maximum' => 720, 'suffix' => ' min'],
+                    ['type' => 'Label', 'caption' => $this->Translate('A protective action only fires this long before the warning becomes valid, not as soon as the message arrives.')],
+                ],
+                'onConfirm' => 'WHUB_WizardMerken($id, "schutz", json_encode(["schutz" => (bool) $WizSchutz, "vorlauf" => (int) $WizVorlauf]));',
+                'onUndo' => 'WHUB_WizardZurueck($id, "schutz");',
+            ],
+            [
+                'name' => 'fertig', 'caption' => $this->Translate('Step 5 of 5 · Done'),
+                'items' => [
+                    ['type' => 'Label', 'name' => 'WizZusammenfassung', 'caption' => ''],
+                    ['type' => 'Label', 'caption' => $this->Translate('"OK" fills in the form. Then click "Apply changes" -- only then is anything saved.')],
+                ],
+                'nextPage' => -1,
+                'onConfirm' => 'echo WHUB_WizardUebernehmen($id);',
+            ],
+        ];
+        return [
+            'type' => 'PopupAlert', 'name' => 'WizardPopup',
+            'visible' => $offen,
+            'popup' => ['caption' => $this->Translate('Setup assistant'), 'width' => '800px', 'closeCaption' => $this->Translate('Cancel'), 'initialPage' => 'standort', 'pages' => $seiten],
+        ];
+    }
+
+    /** "Assistent öffnen": immer ab Seite 1, alter Entwurf verworfen. */
+    public function WizardOeffnen(): void
+    {
+        $this->WriteAttributeString('WizardEntwurf', '{}');
+        $this->UpdateFormField('WizardPopup', 'popup.initialPage', 'standort');
+        $this->UpdateFormField('WizardPopup', 'visible', true);
+    }
+
+    /** [lat, lon] aus dem Wert einer SelectLocation, null bei leer oder 0/0. */
+    private static function wizardCoords(mixed $ort): ?array
+    {
+        $o = is_array($ort) ? $ort : json_decode((string) $ort, true);
+        if (!is_array($o)) {
+            return null;
+        }
+        $lat = (float) ($o['latitude'] ?? 0);
+        $lon = (float) ($o['longitude'] ?? 0);
+        if (($lat == 0.0 && $lon == 0.0) || abs($lat) > 90 || abs($lon) > 180) {
+            return null;
+        }
+        return [$lat, $lon];
+    }
+
+    /** Prüft eine Seite vor dem Weiter; '' = in Ordnung, sonst die Meldung (Symcon bleibt dann auf der Seite). */
+    public function WizardPruefen(string $seite, string $daten): string
+    {
+        $d = json_decode($daten, true) ?: [];
+        if ($seite === 'standort') {
+            if (trim((string) ($d['name'] ?? '')) === '') {
+                return $this->Translate('Please enter a name for the location.');
+            }
+            if (self::wizardCoords($d['ort'] ?? null) === null) {
+                return $this->Translate('Please choose the location on the map.');
+            }
+            if ((float) ($d['radius'] ?? 0) <= 0) {
+                return $this->Translate('Please enter a radius above 0 km.');
+            }
+        }
+        return '';
+    }
+
+    private function wizardDraft(): array
+    {
+        return json_decode($this->ReadAttributeString('WizardEntwurf'), true) ?: [];
+    }
+
+    /** Werte einer Seite merken; nach dem Standort die Quellen fürs Land vorschlagen, nach der letzten Seite die Zusammenfassung. */
+    public function WizardMerken(string $teil, string $json): void
+    {
+        $e = $this->wizardDraft();
+        $e[$teil] = json_decode($json, true) ?: [];
+        if ($teil === 'standort') {
+            $e['quellen'] = $this->wizardSuggestSources($e['standort']);
+            $e['landInfo'] = $e['quellen']['_info'] ?? '';
+            unset($e['quellen']['_info']);
+            foreach ($e['quellen'] as $feld => $wert) {
+                $this->UpdateFormField($feld, 'value', (bool) $wert);
+            }
+            $this->UpdateFormField('WizLandInfo', 'caption', $e['landInfo']);
+        }
+        $this->WriteAttributeString('WizardEntwurf', json_encode($e));
+        if ($teil === 'schutz') {
+            $this->UpdateFormField('WizZusammenfassung', 'caption', $this->wizardSummary($e));
+        }
+    }
+
+    /**
+     * Quellen für das Land des Standorts. Noch nie eingerichtete Instanz:
+     * genau die Empfehlung. Sonst bleibt alles Eingeschaltete an, die
+     * Empfehlung kommt dazu -- der Assistent schaltet nie etwas ab, das der
+     * Nutzer selbst eingeschaltet hat.
+     */
+    private function wizardSuggestSources(array $standort): array
+    {
+        $coords = self::wizardCoords($standort['ort'] ?? null);
+        $cc = $coords !== null ? $this->reverseGeocodeStandort($coords[0], $coords[1])['countryCode'] : '';
+        $empfohlen = self::WIZARD_COUNTRY_SOURCES[$cc] ?? ['WizMeteoalarm'];
+        $neu = $this->decodeStandorte() === [];
+        $out = [];
+        foreach (self::WIZARD_SOURCES as $feld => $prop) {
+            $an = in_array($feld, $empfohlen, true);
+            $out[$feld] = $cc === '' ? $this->ReadPropertyBoolean($prop) : ($neu ? $an : ($an || $this->ReadPropertyBoolean($prop)));
+        }
+        $land = match ($cc) {
+            'de' => $this->Translate('Germany'),
+            'at' => $this->Translate('Austria'),
+            'ch' => $this->Translate('Switzerland'),
+            '' => '',
+            default => strtoupper($cc),
+        };
+        $out['_info'] = $cc === ''
+            ? $this->Translate('The country of the location could not be determined (no connection to OpenStreetMap?). Please tick the sources yourself.')
+            : sprintf($this->Translate('The location is in %s -- the recommended sources are ticked.'), $land);
+        return $out;
+    }
+
+    /** "Zurück" auf eine Seite: Symcon zeigt sie aus der Vorlage, die gemerkten Werte (nur einfache Felder) wieder einsetzen. */
+    public function WizardZurueck(string $seite): void
+    {
+        $e = $this->wizardDraft();
+        $d = (array) ($e[$seite] ?? []);
+        $felder = match ($seite) {
+            'standort' => ['WizName' => ['name', 'string'], 'WizRadius' => ['radius', 'float'], 'WizMobil' => ['mobil', 'bool']],
+            'push' => ['WizPush' => ['push', 'bool'], 'WizZiele' => ['ziele', 'bool'], 'WizRuheVon' => ['von', 'int'], 'WizRuheBis' => ['bis', 'int']],
+            'schutz' => ['WizSchutz' => ['schutz', 'bool'], 'WizVorlauf' => ['vorlauf', 'int']],
+            'quellen' => array_combine(array_keys(self::WIZARD_SOURCES), array_map(fn ($f) => [$f, 'bool'], array_keys(self::WIZARD_SOURCES))),
+            default => [],
+        };
+        foreach ($felder as $feld => [$schluessel, $typ]) {
+            if (!array_key_exists($schluessel, $d)) {
+                continue;
+            }
+            $wert = $d[$schluessel];
+            settype($wert, $typ);
+            $this->UpdateFormField($feld, 'value', $wert);
+        }
+        if ($seite === 'quellen') {
+            $this->UpdateFormField('WizLandInfo', 'caption', (string) ($e['landInfo'] ?? ''));
+        }
+    }
+
+    private function wizardSummary(array $e): string
+    {
+        $s = (array) ($e['standort'] ?? []);
+        $coords = self::wizardCoords($s['ort'] ?? null) ?? [0.0, 0.0];
+        $schwere = array_column($this->severityOptions(), 'caption', 'value');
+        $zeilen = [];
+        $zeilen[] = '📍 ' . sprintf(
+            $this->Translate('%1$s at %2$s / %3$s, radius %4$s km, from severity %5$s'),
+            (string) ($s['name'] ?? ''),
+            number_format($coords[0], 5, '.', ''),
+            number_format($coords[1], 5, '.', ''),
+            rtrim(rtrim(number_format((float) ($s['radius'] ?? 0), 1, '.', ''), '0'), '.'),
+            (string) ($schwere[(int) ($s['schwere'] ?? 2)] ?? $schwere[2])
+        );
+        if (!empty($s['mobil'])) {
+            $zeilen[] = '🚗 ' . $this->Translate('Vehicles are searched and added as locations.');
+        }
+        $namen = [];
+        foreach ((array) ($e['quellen'] ?? []) as $feld => $an) {
+            if ($an && isset(self::WIZARD_SOURCES[$feld])) {
+                $namen[] = $this->wizardSourceCaption($feld);
+            }
+        }
+        $zeilen[] = '🌐 ' . ($namen === [] ? $this->Translate('No data source ticked -- WarnHub then checks nothing.') : implode(' · ', $namen));
+        $p = (array) ($e['push'] ?? []);
+        $zeilen[] = '🔔 ' . (!empty($p['push'])
+            ? sprintf($this->Translate('Push on, quiet hours %1$02d:00 to %2$02d:00'), (int) ($p['von'] ?? 22), (int) ($p['bis'] ?? 7))
+            : $this->Translate('Push off'))
+            . (!empty($p['ziele']) ? ' · ' . $this->Translate('push targets are added') : '');
+        $sch = (array) ($e['schutz'] ?? []);
+        $zeilen[] = '🛡️ ' . (!empty($sch['schutz'])
+            ? sprintf($this->Translate('Devices for protective actions are searched, lead time %d min'), (int) ($sch['vorlauf'] ?? 30))
+            : $this->Translate('No protective actions for now'));
+        return implode("\n", $zeilen);
+    }
+
+    /** Letzte Seite "OK": alles ins offene Formular, gespeichert wird erst mit "Änderungen übernehmen". */
+    public function WizardUebernehmen(): string
+    {
+        $e = $this->wizardDraft();
+        $s = (array) ($e['standort'] ?? []);
+        $coords = self::wizardCoords($s['ort'] ?? null);
+        if ($coords === null || trim((string) ($s['name'] ?? '')) === '') {
+            return $this->Translate('⚠️ Nothing to take over -- please start the assistant again.');
+        }
+        $name = trim((string) $s['name']);
+        $neu = [
+            'Name' => $name, 'Ort' => '',
+            'Lat' => round($coords[0], 5), 'Lon' => round($coords[1], 5),
+            'QuellVarLat' => 0, 'QuellVarLon' => 0,
+            'RadiusKm' => max(0.1, (float) ($s['radius'] ?? 20)),
+            'MinSeverity' => max(1, min(4, (int) ($s['schwere'] ?? 2))),
+            'PushZielFilter' => '', 'Aktiv' => true,
+        ];
+        $rows = $this->decodeStandorte();
+        $ersetzt = false;
+        foreach ($rows as $i => $r) {
+            // Fester Standort an derselben Stelle (unter 200 m): ändern statt doppelt anlegen.
+            if ($r['QuellVarLat'] === 0 && WHUB_Geo::haversineKm($r['Lat'], $r['Lon'], $neu['Lat'], $neu['Lon']) < 0.2) {
+                $rows[$i] = array_merge($r, ['Name' => $name, 'RadiusKm' => $neu['RadiusKm'], 'MinSeverity' => $neu['MinSeverity'], 'Aktiv' => true]);
+                $ersetzt = true;
+                break;
+            }
+        }
+        if (!$ersetzt) {
+            $rows[] = $neu;
+        }
+        $mobil = 0;
+        if (!empty($s['mobil'])) {
+            [$rows, $mobil] = $this->mobileStandortRows($rows);
+        }
+        $this->UpdateFormField('Standorte', 'values', json_encode($rows));
+        $this->UpdateFormField('Standorte', 'rowCount', $this->listRowCount(count($rows)));
+        $this->setStatusLabel('MobileStandorteStatusLabel', $this->mobileStandorteStatusLine($rows));
+
+        foreach ((array) ($e['quellen'] ?? []) as $feld => $an) {
+            if (isset(self::WIZARD_SOURCES[$feld])) {
+                $this->UpdateFormField(self::WIZARD_SOURCES[$feld], 'value', (bool) $an);
+            }
+        }
+
+        $zeilen = ['✅ ' . sprintf($ersetzt ? $this->Translate('Location "%s" updated.') : $this->Translate('Location "%s" added.'), $name)];
+        if (!empty($s['mobil'])) {
+            $zeilen[] = $mobil > 0 ? sprintf($this->Translate('%d vehicle(s) added as mobile locations.'), $mobil) : $this->Translate('No vehicles found.');
+        }
+        $p = (array) ($e['push'] ?? []);
+        if ($p !== []) {
+            $this->UpdateFormField('PushAktiv', 'value', (bool) ($p['push'] ?? true));
+            $this->UpdateFormField('RuhezeitVon', 'value', max(0, min(23, (int) ($p['von'] ?? 22))));
+            $this->UpdateFormField('RuhezeitBis', 'value', max(0, min(23, (int) ($p['bis'] ?? 7))));
+            if (!empty($p['ziele'])) {
+                $zeilen[] = $this->DiscoverWebFronts();
+            }
+        }
+        $sch = (array) ($e['schutz'] ?? []);
+        if ($sch !== []) {
+            $this->UpdateFormField('SchutzaktionVorlaufMinuten', 'value', max(0, min(720, (int) ($sch['vorlauf'] ?? 30))));
+            if (!empty($sch['schutz'])) {
+                $zeilen[] = $this->DiscoverSchutzaktionen();
+            }
+        }
+        $this->WriteAttributeString('WizardEntwurf', '{}');
+        $zeilen[] = $this->Translate('Now click "Apply changes" -- only then is WarnHub set up.');
+        return implode("\n", $zeilen);
     }
 
     // ----------------------------------------------------------------

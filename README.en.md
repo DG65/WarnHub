@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModule-blue)
-![Module version](https://img.shields.io/badge/Module-1.27.0-informational)
+![Module version](https://img.shields.io/badge/Module-1.28.0-informational)
 ![Symcon version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Donate-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -234,6 +234,25 @@ library in the module management), then create an instance of type **WarnHub**.
 
 ## Setup
 
+**Setup assistant (Symcon 9.1 or newer, since 1.28.0):** for a new instance, an assistant with
+five steps opens the first time the form is opened; later the button "🧙 Setup assistant" at the
+top of the panel "Locations" starts it.
+
+1. **Location:** name, point on the map (preset with the Symcon location), radius, severity.
+   On request, vehicles are searched as mobile locations.
+2. **Data sources:** the country of the location is determined via OpenStreetMap and the
+   matching sources are ticked (Germany: NINA and DWD; Austria: GeoSphere Austria and
+   Meteoalarm; Switzerland: Alertswiss, BAFU and Meteoalarm; otherwise Meteoalarm). For an
+   instance that is already set up, the assistant switches nothing off, it only ticks more.
+3. **Notification:** push on or off, add the push targets found, quiet hours.
+4. **Protective actions:** search devices on request (see below), lead time.
+5. **Summary:** "OK" fills in the form; it is only saved with "Apply changes". If a fixed
+   location already exists at the same spot (less than 200 m away), the assistant changes it
+   instead of adding it twice.
+
+With Symcon 9.0 there is no assistant; setup is then done by hand as follows, and from 9.1 on
+every step still works directly in the form:
+
 1. Create at least one location -- several ways are available: the button "Take location from
    Symcon system settings" (reads the core instance "Location"), address/postcode search via
    OpenStreetMap Nominatim, picking a point on the map, or the button "Search vehicle/location
@@ -288,6 +307,9 @@ still worked.
   Detection, warning history and protective actions keep running unchanged. `WHUB_TestPush()` is
   exempt. Available in the form as buttons (1/4/24 h).
 - `WHUB_CancelSnooze($id): string` -- ends a running push pause early.
+- `WHUB_Wizard…` (Oeffnen, Pruefen, Merken, Zurueck, Uebernehmen) belong to the setup assistant
+  and are only meant for the form, not a contract -- please do not call them from your own
+  scripts.
 - `WHUB_TestPush($id): string` -- sends a test notification to all activated push targets.
 
 The alert type keys (`sturm`, `hagel`, ...) are identifiers and stay German in every language.
