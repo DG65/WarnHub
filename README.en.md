@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModule-blue)
-![Module version](https://img.shields.io/badge/Module-1.25.1-informational)
+![Module version](https://img.shields.io/badge/Module-1.26.0-informational)
 ![Symcon version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Donate-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -80,6 +80,20 @@ WarnHub bundles official warnings from several sources that can be switched on i
   monitoring of other pollutants and no private indoor sensors -- WarnHub is not meant for that).
   Official 5-level scale (0 = very good to 4 = very poor), calculated from the hourly ozone
   concentration per station. Station list and readings are cached.
+- **Approaching thunderstorm cells** (DWD radar KONRAD3D, `opendata.dwd.de`, since 1.26.0) --
+  optional, off by default. The DWD tracks every thunderstorm cell in Germany and the border
+  regions and publishes every 5 minutes its position, speed, flags for hail, heavy rain and
+  gusts, lightning rate and the forecast track for the next hour. WarnHub applies this track to
+  every location and reports a cell as soon as it is expected within the radius of the location,
+  e.g. "Thunderstorm cell from the west (60 km/h): hail, gusts up to 85 km/h" with the arrival
+  time ("Starts … (in 20 min)"), often before an official warning exists. Severity from the
+  radar data: lightning only = low, heavy rain or gusts = medium, hail or gusts from 90 km/h =
+  high, large hail or gusts from 118 km/h = extreme. Protective actions start their lead time
+  before the arrival, so the awning retracts before the cell is there. One message per location;
+  a more severe cell coming after it counts as an upgrade. When the cell has passed, the message
+  ends silently. Also covers locations in Austria, Switzerland and other neighbouring countries
+  close to the German border, as far as the German radar reaches. Tip: a polling interval of 5
+  minutes, the data is renewed at that pace.
 - **Own weather station** -- optional, independent of all other sources: triggers as soon as the
   locally measured wind gust or rain rate exceeds your own threshold. Both have three thresholds
   (Moderate/Severe/Extreme -- wind default 40/65/90 km/h, rain default 15/25/40 mm/h, both based
@@ -411,6 +425,11 @@ All tiles are updated automatically after every check, without any setup.
 - The forest fire danger index refers to the NEAREST measuring station, not the location itself.
 - Ozone pollution only reports stations that actually measure ozone (live check: around a
   quarter of the more than 1,000 UBA stations).
+- Thunderstorm cells are an automatic radar analysis, not an official warning. The track is a
+  forecast for at most one hour; cells can weaken, form anew or change direction, so WarnHub
+  recalculates at every check. The radar only knows a new cell once it sees it. During
+  thunderstorms a file is about 15 KB per cell (about 1.5 MB per download with 100 cells);
+  without thunderstorms it is 4 KB.
 - The VKF hail protection connection is **BETA and untested** (see above).
 - Telegram and Pushover push are **not verified live** for lack of my own bot/account -- the
   functions called (`TB_SendMessage` and `TUPO_SendMessage`) come directly from the real source

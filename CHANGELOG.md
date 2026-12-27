@@ -2,6 +2,33 @@
 
 Ältere Versionen: [CHANGELOG-Archiv.md](CHANGELOG-Archiv.md)
 
+## 1.26.0 (2026-12-27)
+
+Gewitterzellen im Anflug. Kandidat aus der Umschau vom 26.12.2026, Dietmars
+Auftrag 27.12.: „Mach mit dem KONRAD3D-Gewitterzellen-Feature weiter“.
+
+- Neue Quelle `konrad3d_de` (Datenquellen > Deutschland, `QuelleKonrad3d`,
+  Standard aus): DWD KONRAD3D, alle 5 Minuten eine XML-Datei mit allen
+  verfolgten Zellen und 12 vorhergesagten Schwerpunkten (eine Stunde). Format
+  live geprüft, Datenmodell 1.7.
+- Dateiname aus der Uhrzeit, keine Verzeichnisliste. Fehlt die erwartete Datei
+  noch, gilt die vorige (kein Ausfall). Dieselbe Datei wird nicht zweimal
+  geladen (Attribut `Konrad3dCache`, nur gewitterrelevante Zellen).
+- Je Standort: Zugbahn minütlich interpoliert, Abstand = Mittelpunkt minus
+  Zellradius aus der Fläche. Treffer, wenn die Zelle in der Vorhersagestunde in
+  den Umkreis des Standorts kommt. Höchstens eine Zelle je Standort (die
+  schwerste, bei Gleichstand die früheste), festes Ereignis „Gewitterzelle“ =
+  eine Episode, schwerere Zelle = Hochstufung. Schon gemeldete Standorte
+  bekommen einen größeren Umkreis, damit eine Zelle am Rand nicht flackert.
+- Beginn = Ankunft im Umkreis (Countdown, Schutzaktions-Vorlauf), Ende =
+  Austritt plus 10 Minuten. Schweregrad aus den Merkern: nur Blitze Minor,
+  Starkregen/Böen Moderate, Hagel oder Böen ab 90 km/h Severe, großer Hagel
+  oder Böen ab 118 km/h Extreme. Kategorie Hagel oder Gewitter.
+- Prüfstand: test-konrad3d.php (62) mit zwei echten DWD-Dateien vom
+  27.12.2026 in `.tools/konrad3d/`. Gegenprobe (Zellradius, Auswahl der
+  schwersten Zelle, größerer Umkreis entfernt): 7 Fehlschläge erkannt.
+  Echter Abruf und Rückfall auf die vorige Datei (HTTP 404) live geprüft.
+
 ## 1.25.1 (2026-12-27)
 
 Falscher Beginn im aufgeklappten Text von „Alle Warnungen“. Fund der

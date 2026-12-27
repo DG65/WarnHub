@@ -123,7 +123,7 @@ class WHUB_Geo
 
 class WarnHub extends IPSModule
 {
-    private const DOC_VERSION = '1.25.1';
+    private const DOC_VERSION = '1.26.0';
     private const LICENSE_URL = 'https://github.com/DG65/WarnHub/blob/main/LICENSE';
     private const PAYPAL_URL = 'https://paypal.me/DietmarGureth';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-warnhub-warn-und-alarmmeldungen-fuer-deutschland-oesterreich-und-die-schweiz-mit-umkreis-filter-push-und-schutzaktionen/144349';
@@ -203,6 +203,7 @@ class WarnHub extends IPSModule
     private const SOURCE_TOGGLE_PROPERTIES = [
         'QuelleNina', 'QuelleDwd', 'QuellePegelonline', 'QuelleBfsOdl', 'QuelleMeteoalarm',
         'QuelleGeosphereAt', 'QuelleBafuHydroCh', 'QuelleSedErdbebenCh', 'QuelleAlertSwissCh', 'QuelleWaldbrandDe', 'QuelleOzonDe',
+        'QuelleKonrad3d',
     ];
 
     // Kachel-Visualisierung -- Symcons zweite, neuere Push-fähige Oberfläche
@@ -645,6 +646,22 @@ class WarnHub extends IPSModule
     ];
     private const UBA_LQI_SEVERITY = [0 => 'Minor', 1 => 'Minor', 2 => 'Moderate', 3 => 'Severe', 4 => 'Extreme'];
 
+    // Gewitterzellen im Anflug (seit 1.26.0): DWD KONRAD3D, die Zellerkennung
+    // und -verfolgung des DWD-Radarverbunds. Live geprüft 27.12.2026: alle
+    // 5 Minuten eine XML-Datei KONRAD3D_JJJJMMTTTHHMMSS.xml (UTC), rund 5
+    // Minuten nach der Bezugszeit veröffentlicht, Datenmodell 1.7. Je Zelle
+    // Schwerpunkt, Fläche, Zuggeschwindigkeit, Merker für Hagel/Starkregen/Böen,
+    // Blitzrate und 12 vorhergesagte Schwerpunkte im 5-Minuten-Takt (eine
+    // Stunde). Abdeckung: Deutschland und Randgebiete (projected_area der
+    // Datei, unten leicht gerundet). Ohne Zugangsschlüssel, DWD-Bedingungen.
+    private const KONRAD3D_URL = 'https://opendata.dwd.de/weather/radar/konrad3d/';
+    private const KONRAD3D_PUBLISH_LAG_SEC = 300;
+    // Älter darf die neueste Datei nicht sein -- danach gilt sie nicht mehr als aktuelle Lage.
+    private const KONRAD3D_MAX_AGE_SEC = 20 * 60;
+    private const KONRAD3D_BBOX = ['latMin' => 45.6, 'latMax' => 56.0, 'lonMin' => 1.4, 'lonMax' => 18.8];
+    // Unter diesem Tempo hat eine Zelle keine sinnvolle Zugrichtung.
+    private const KONRAD3D_STATIONARY_KMH = 5.0;
+
     // BETA -- Hagelschutz-Signalbox der VKF (hagelschutz-einfach-automatisch.ch,
     // meteo.netitservices.com). Protokoll aus der offiziellen VKF-PDF-Doku UND
     // dem Quellcode des aktiven ioBroker-Adapters ice987987/ioBroker.hagelschutz
@@ -721,6 +738,8 @@ class WarnHub extends IPSModule
         $this->RegisterPropertyInteger('WaldbrandDeSchwelle', 3);
         $this->RegisterPropertyBoolean('QuelleOzonDe', false);
         $this->RegisterPropertyInteger('UbaOzonSchwelle', 3);
+        // Gewitterzellen im Anflug (DWD KONRAD3D, seit 1.26.0) -- neu, deshalb aus.
+        $this->RegisterPropertyBoolean('QuelleKonrad3d', false);
         $this->RegisterPropertyString('HagelschutzPollUrl', '');
         $this->RegisterPropertyInteger('WetterstationInstanceID', 0);
         $this->RegisterPropertyInteger('WetterstationWindVariableID', 0);
@@ -792,6 +811,8 @@ class WarnHub extends IPSModule
         $this->RegisterAttributeString('ReverseGeoCache', '{}');
         $this->RegisterAttributeString('WbiCache', '{}');
         $this->RegisterAttributeString('UbaCache', '{}');
+        // Letzte KONRAD3D-Datei (Bezugszeit + gewitterrelevante Zellen), siehe konradCellsCurrent().
+        $this->RegisterAttributeString('Konrad3dCache', '{}');
         $this->RegisterAttributeString('QuellAusfall', '{}');
         $this->RegisterAttributeBoolean('PurposeIntroGone', false);
         $this->RegisterAttributeString('SeenNews', '');
@@ -1183,6 +1204,8 @@ class WarnHub extends IPSModule
                         ['type' => 'CheckBox', 'name' => 'QuelleOzonDe', 'caption' => $this->Translate('Additionally German ozone pollution (Federal Environment Agency) -- official air quality index, ozone/summer smog only')],
                         ['type' => 'NumberSpinner', 'name' => 'UbaOzonSchwelle', 'caption' => $this->Translate('From air quality index level (0-4)'), 'minValue' => 0, 'maxValue' => 4],
                         ['type' => 'Label', 'caption' => $this->Translate('Uses the Federal Environment Agency (UBA) as the official source for ozone readings, explicitly ONLY ozone/summer smog -- no general air quality monitoring and no private indoor sensors (WarnHub is not meant for that, see forum discussion). Official 5-level scale (0 = very good to 4 = very poor), calculated from the hourly ozone concentration per measuring station (0-60 µg/m³ = level 0, ... above 240 µg/m³ = level 4).')],
+                        ['type' => 'CheckBox', 'name' => 'QuelleKonrad3d', 'caption' => $this->Translate('Additionally approaching thunderstorm cells (DWD radar, KONRAD3D) -- warns when a tracked cell is expected within the radius of a location in the next hour')],
+                        ['type' => 'Label', 'caption' => $this->Translate('The DWD tracks every thunderstorm cell in Germany and the border regions by radar and publishes its position, track and forecast for the next hour every 5 minutes. WarnHub reports a cell when, according to this track, it reaches the radius of a location -- with arrival time and direction, often before an official warning exists. Severity from the radar data: lightning only = low, heavy rain or gusts = medium, hail or gusts from 90 km/h = high, large hail or gusts from 118 km/h = extreme. Protective actions use the arrival time minus their lead time. Automatic radar analysis, not an official warning. Tip: a polling interval of 5 minutes, the data is renewed at that pace. During thunderstorms each file has about 15 KB per cell.')],
                     ],
                 ],
                 [
@@ -2348,6 +2371,9 @@ class WarnHub extends IPSModule
         ],
         '1.25.1' => [
             'Fix tile "All warnings": the expanded text showed the time the message was issued as "Start" -- for a DWD warning from tomorrow 00:00 e.g. "Start: today 15:53". "Start" now comes from the event start like the line below the title; without one, the time is shown as "As of".',
+        ],
+        '1.26.0' => [
+            '⛈️ New source "Approaching thunderstorm cells" (Data sources > Germany, off by default): the DWD tracks every thunderstorm cell by radar and forecasts its track for the next hour. WarnHub reports a cell when it is expected within the radius of a location -- with arrival time and direction ("Thunderstorm cell from the west (60 km/h): hail"), often before an official warning exists. Protective actions start their lead time before the arrival. Also covers locations close to the German border. Automatic radar analysis, not an official warning.',
         ],
     ];
 
@@ -5850,6 +5876,370 @@ class WarnHub extends IPSModule
     }
 
     // ----------------------------------------------------------------
+    //  Gewitterzellen im Anflug (DWD KONRAD3D, seit 1.26.0)
+    //  Siehe Konstanten-Kommentar oben. Anders als bei den amtlichen Quellen
+    //  gibt es keine Warnfläche: WarnHub legt die vorhergesagte Zugbahn jeder
+    //  Zelle selbst an jeden Standort an und meldet je Standort höchstens eine
+    //  Zelle (die schwerste, bei Gleichstand die früheste) -- so bleibt es bei
+    //  EINER Episode "Gewitterzelle" je Standort, eine nachfolgende schwerere
+    //  Zelle zählt als Hochstufung statt als weitere Meldung.
+    // ----------------------------------------------------------------
+
+    private function fetchKonrad3d(): array
+    {
+        $standorte = $this->konradStandorte();
+        if ($standorte === []) {
+            return []; // kein Standort im Abdeckungsgebiet -- nichts laden
+        }
+        $now = time();
+        $data = $this->konradCellsCurrent($now);
+        if ($data === null) {
+            return [];
+        }
+        // Schon gemeldete Standorte: etwas größerer Umkreis, damit eine Zelle
+        // am Rand nicht bei jeder Prüfung abwechselnd verschwindet und neu
+        // gemeldet wird.
+        $seen = json_decode($this->ReadAttributeString('SeenWarnings'), true) ?: [];
+        $aktiv = [];
+        foreach ($standorte as [$standort]) {
+            if (isset($seen[$this->warningEpisodeKey(['source' => 'konrad3d_de', 'event' => $this->Translate('Thunderstorm cell')], $standort['Name'])])) {
+                $aktiv[$standort['Name']] = true;
+            }
+        }
+        return $this->konradWarnings($data['cells'], (int) $data['ref'], $standorte, $now, $aktiv);
+    }
+
+    /** Aktive Standorte mit bekannter Position im Abdeckungsgebiet, als [Standort, Koordinaten]. */
+    private function konradStandorte(): array
+    {
+        $out = [];
+        foreach (array_filter($this->decodeStandorte(), fn ($s) => $s['Aktiv'] && $s['Name'] !== '') as $standort) {
+            $coords = $this->resolveStandortCoords($standort);
+            if (!$coords['known']) {
+                continue;
+            }
+            $b = self::KONRAD3D_BBOX;
+            if ($coords['lat'] < $b['latMin'] || $coords['lat'] > $b['latMax'] || $coords['lon'] < $b['lonMin'] || $coords['lon'] > $b['lonMax']) {
+                continue;
+            }
+            $out[] = [$standort, $coords];
+        }
+        return $out;
+    }
+
+    /**
+     * Neueste KONRAD3D-Lage: ['ref' => Bezugszeit, 'cells' => [...]] oder null.
+     * Der Dateiname ergibt sich aus der Uhrzeit (kein Laden der 80-KB-
+     * Verzeichnisliste). Fehlt die erwartete Datei noch, gilt die vorige --
+     * das ist kein Ausfall. Dieselbe Datei wird nicht zweimal geladen (Attribut
+     * Konrad3dCache), auch bei einem Prüfintervall unter 5 Minuten.
+     */
+    private function konradCellsCurrent(int $now): ?array
+    {
+        $cache = json_decode($this->ReadAttributeString('Konrad3dCache'), true);
+        $cache = is_array($cache) ? $cache : [];
+        $cachedRef = (int) ($cache['ref'] ?? 0);
+        $candidate = intdiv($now - self::KONRAD3D_PUBLISH_LAG_SEC, 300) * 300;
+        $result = null;
+        if ($cachedRef >= $candidate) {
+            $result = $cache;
+        } else {
+            $before = $this->httpFailures;
+            foreach ([$candidate, $candidate - 300] as $ref) {
+                if ($ref <= $cachedRef) {
+                    $result = $cache;
+                    break;
+                }
+                $xml = $this->httpGet(self::KONRAD3D_URL . 'KONRAD3D_' . gmdate('Ymd\THis', $ref) . '.xml', 30);
+                if ($xml === null) {
+                    continue;
+                }
+                $parsed = $this->parseKonrad3dXml($xml);
+                if ($parsed === null) {
+                    $this->SendDebug('fetchKonrad3d', 'Datei für ' . gmdate('Y-m-d H:i', $ref) . ' UTC nicht lesbar.', 0);
+                    break;
+                }
+                $result = ['ref' => $parsed['ref'], 'cells' => array_values(array_filter($parsed['cells'], fn ($c) => $this->konradRelevant($c)))];
+                $this->WriteAttributeString('Konrad3dCache', json_encode($result));
+                break;
+            }
+            if ($result !== null) {
+                $this->httpFailures = $before; // erwartete Datei noch nicht da, die vorige gilt -- kein Ausfall
+            } elseif ($this->httpFailures === $before) {
+                $this->httpFailures++; // unlesbare Datei: Lage unbekannt, gemeldete Zellen nicht als vorbei werten
+            }
+        }
+        if ($result === null || !isset($result['ref'], $result['cells'])) {
+            return null;
+        }
+        if ($now - (int) $result['ref'] > self::KONRAD3D_MAX_AGE_SEC) {
+            $this->SendDebug('fetchKonrad3d', 'Neueste Datei vom ' . date('d.m.Y H:i', (int) $result['ref']) . ' ist zu alt -- keine aktuelle Lage.', 0);
+            return null;
+        }
+        return $result;
+    }
+
+    /** Wert unter einem Pfad als Zahl; fehlend oder DWD-Platzhalter (-1000000000) = 0. */
+    private function konradNum(SimpleXMLElement $node, string $path): float
+    {
+        $hit = $node->xpath($path);
+        if (!is_array($hit) || !isset($hit[0])) {
+            return 0.0;
+        }
+        return max(0.0, (float) (string) $hit[0]);
+    }
+
+    /** Vom HTTP-Abruf getrennt, damit sich die Auswertung ohne Netzzugriff testen lässt. */
+    private function parseKonrad3dXml(string $xml): ?array
+    {
+        if (!function_exists('simplexml_load_string')) {
+            return null;
+        }
+        $prev = libxml_use_internal_errors(true);
+        $sx = simplexml_load_string($xml, 'SimpleXMLElement', LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev);
+        if ($sx === false || !isset($sx->cells)) {
+            return null;
+        }
+        $ref = $this->capTimestamp((string) ($sx->cells['reference_time'] ?? ''));
+        if ($ref === null) {
+            $hit = $sx->xpath('head/metadata/reference_time');
+            $ref = is_array($hit) && isset($hit[0]) ? $this->capTimestamp((string) $hit[0]) : null;
+        }
+        if ($ref === null) {
+            return null;
+        }
+        $cells = [];
+        foreach ($sx->cells->feature as $f) {
+            $lat = $this->konradNum($f, 'geometry/centroid_3d/geodetic_coordinate/latitude');
+            $lon = $this->konradNum($f, 'geometry/centroid_3d/geodetic_coordinate/longitude');
+            if ($lat === 0.0 && $lon === 0.0) {
+                continue;
+            }
+            $track = [[$ref, round($lat, 5), round($lon, 5)]];
+            foreach ($f->xpath('forecast/centroid_forecasts/centroid_forecast') ?: [] as $fc) {
+                $ts = $this->capTimestamp((string) ($fc['forecast_time'] ?? ''));
+                $fLat = $this->konradNum($fc, 'geodetic_coordinate/latitude');
+                $fLon = $this->konradNum($fc, 'geodetic_coordinate/longitude');
+                if ($ts === null || $ts <= $track[count($track) - 1][0] || ($fLat === 0.0 && $fLon === 0.0)) {
+                    continue;
+                }
+                $track[] = [$ts, round($fLat, 5), round($fLon, 5)];
+            }
+            $code = $f->xpath('metadata/code');
+            $cells[] = [
+                'code' => is_array($code) && isset($code[0]) ? (string) $code[0] : (string) ($f['identifier'] ?? ''),
+                'areaKm2' => $this->konradNum($f, 'geometry/covered_area'),
+                'speedKmh' => $this->konradNum($f, 'tracking/cell_speed'),
+                'hail' => $this->konradNum($f, 'intensity/hail_flag') >= 1.0,
+                'rain' => $this->konradNum($f, 'intensity/heavy_rain_flag') >= 1.0,
+                'gust' => $this->konradNum($f, 'intensity/gust_flag') >= 1.0,
+                'gustKmh' => $this->konradNum($f, 'intensity/maximum_estimated_wind_gust'),
+                'rainMm' => $this->konradNum($f, 'intensity/heavy_rain_potential'),
+                'largeHailKm2' => $this->konradNum($f, 'hymec/area_large_hail'),
+                'lightning' => (int) $this->konradNum($f, 'lightning/lightning_rate'),
+                'track' => $track,
+            ];
+        }
+        return ['ref' => $ref, 'cells' => $cells];
+    }
+
+    /** Ein Gewitter, kein bloßer Schauer: Blitze oder einer der Merker. */
+    private function konradRelevant(array $cell): bool
+    {
+        return ($cell['lightning'] ?? 0) > 0 || !empty($cell['hail']) || !empty($cell['rain']) || !empty($cell['gust']);
+    }
+
+    private function konradSeverity(array $cell): string
+    {
+        $gust = (float) ($cell['gustKmh'] ?? 0);
+        if (($cell['largeHailKm2'] ?? 0) > 0 || $gust >= 118) {
+            return 'Extreme';
+        }
+        if (!empty($cell['hail']) || $gust >= 90) {
+            return 'Severe';
+        }
+        if (!empty($cell['rain']) || !empty($cell['gust'])) {
+            return 'Moderate';
+        }
+        return 'Minor';
+    }
+
+    /**
+     * Wann die Zelle laut Zugbahn den Umkreis erreicht und wieder verlässt.
+     * Zwischen den 5-Minuten-Punkten wird minütlich interpoliert (bei 60 km/h
+     * sind das sonst 5 km Lücke). Abstand = Mittelpunkt minus Zellradius aus
+     * der Fläche. null = die Zelle kommt in der Vorhersagestunde nicht heran.
+     *
+     * @return array{arrivalTs:int, exitTs:int, nowKm:float, minKm:float}|null
+     */
+    private function konradTrackHit(array $cell, float $lat, float $lon, float $radiusKm): ?array
+    {
+        $track = $cell['track'] ?? [];
+        $n = count($track);
+        if ($n === 0) {
+            return null;
+        }
+        $r = sqrt(max(0.0, (float) ($cell['areaKm2'] ?? 0)) / M_PI);
+        $arrival = null;
+        $exit = null;
+        $minKm = INF;
+        for ($i = 0; $i < $n; $i++) {
+            [$t0, $la0, $lo0] = $track[$i];
+            $next = $track[$i + 1] ?? null;
+            $steps = $next !== null ? max(1, (int) round(($next[0] - $t0) / 60)) : 1;
+            for ($s = 0; $s < $steps; $s++) {
+                $f = $s / $steps;
+                $t = $next !== null ? $t0 + ($next[0] - $t0) * $f : $t0;
+                $pLat = $next !== null ? $la0 + ($next[1] - $la0) * $f : $la0;
+                $pLon = $next !== null ? $lo0 + ($next[2] - $lo0) * $f : $lo0;
+                $d = max(0.0, WHUB_Geo::haversineKm($lat, $lon, (float) $pLat, (float) $pLon) - $r);
+                $minKm = min($minKm, $d);
+                if ($d <= $radiusKm) {
+                    $arrival ??= (int) round($t);
+                    $exit = (int) round($t);
+                } elseif ($arrival !== null) {
+                    break 2; // wieder draußen
+                }
+            }
+        }
+        if ($arrival === null) {
+            return null;
+        }
+        $nowKm = max(0.0, WHUB_Geo::haversineKm($lat, $lon, (float) $track[0][1], (float) $track[0][2]) - $r);
+        return ['arrivalTs' => $arrival, 'exitTs' => $exit, 'nowKm' => $nowKm, 'minKm' => $minKm];
+    }
+
+    /** Woher die Zelle kommt, aus ihrer Zugbahn ("aus Südwest"); leer, wenn sie fast steht. */
+    private function konradFromDirection(array $cell): string
+    {
+        $track = $cell['track'] ?? [];
+        if (count($track) < 2 || (float) ($cell['speedKmh'] ?? 0) < self::KONRAD3D_STATIONARY_KMH) {
+            return '';
+        }
+        [, $la0, $lo0] = $track[0];
+        [, $la1, $lo1] = $track[count($track) - 1];
+        $y = sin(deg2rad($lo0 - $lo1)) * cos(deg2rad($la0));
+        $x = cos(deg2rad($la1)) * sin(deg2rad($la0)) - sin(deg2rad($la1)) * cos(deg2rad($la0)) * cos(deg2rad($lo0 - $lo1));
+        $bearing = fmod(rad2deg(atan2($y, $x)) + 360.0, 360.0); // vom Ende der Bahn zum Anfang = woher
+        return match ((int) round($bearing / 45) % 8) {
+            0 => $this->Translate('from the north'),
+            1 => $this->Translate('from the northeast'),
+            2 => $this->Translate('from the east'),
+            3 => $this->Translate('from the southeast'),
+            4 => $this->Translate('from the south'),
+            5 => $this->Translate('from the southwest'),
+            6 => $this->Translate('from the west'),
+            default => $this->Translate('from the northwest'),
+        };
+    }
+
+    /**
+     * Warnungs-Datensätze je Standort (höchstens einer). $aktiv = Standorte,
+     * für die schon eine Gewitterzelle gemeldet ist (größerer Umkreis, siehe
+     * fetchKonrad3d()).
+     *
+     * @param array<int,array{0:array,1:array}> $standorte
+     * @param array<string,bool> $aktiv
+     */
+    private function konradWarnings(array $cells, int $ref, array $standorte, int $now, array $aktiv = []): array
+    {
+        $out = [];
+        foreach ($standorte as [$standort, $coords]) {
+            $radius = max(1.0, (float) $standort['RadiusKm']);
+            $matchRadius = isset($aktiv[$standort['Name']]) ? $radius + max(3.0, $radius * 0.5) : $radius;
+            $best = null;
+            foreach ($cells as $cell) {
+                if (!$this->konradRelevant($cell)) {
+                    continue;
+                }
+                $hit = $this->konradTrackHit($cell, (float) $coords['lat'], (float) $coords['lon'], $matchRadius);
+                if ($hit === null || $hit['exitTs'] + 300 < $now) {
+                    continue; // kommt nicht heran oder ist laut Bahn schon durchgezogen
+                }
+                $rank = $this->severityRank($this->konradSeverity($cell));
+                if ($best === null || $rank > $best['rank'] || ($rank === $best['rank'] && $hit['arrivalTs'] < $best['hit']['arrivalTs'])) {
+                    $best = ['rank' => $rank, 'cell' => $cell, 'hit' => $hit];
+                }
+            }
+            if ($best !== null) {
+                $out[] = $this->konradWarningRecord($best['cell'], $best['hit'], $ref, $standort, $coords, $radius, $now);
+            }
+        }
+        return $out;
+    }
+
+    private function konradWarningRecord(array $cell, array $hit, int $ref, array $standort, array $coords, float $radius, int $now): array
+    {
+        $merkmale = [];
+        if (!empty($cell['hail'])) {
+            $merkmale[] = ($cell['largeHailKm2'] ?? 0) > 0 ? $this->Translate('large hail') : $this->Translate('hail');
+        }
+        if (!empty($cell['rain'])) {
+            $merkmale[] = $this->Translate('heavy rain');
+        }
+        if (!empty($cell['gust'])) {
+            $merkmale[] = ($cell['gustKmh'] ?? 0) > 0 ? sprintf($this->Translate('gusts up to %d km/h'), (int) round((float) $cell['gustKmh'])) : $this->Translate('gusts');
+        }
+        if (($cell['lightning'] ?? 0) > 0) {
+            $merkmale[] = $this->Translate('lightning');
+        }
+        $woher = $this->konradFromDirection($cell);
+        $headline = $woher !== ''
+            ? sprintf($this->Translate('Thunderstorm cell %1$s (%2$d km/h)'), $woher, (int) round((float) $cell['speedKmh']))
+            : $this->Translate('Thunderstorm cell (almost stationary)');
+        if ($merkmale !== []) {
+            $headline .= ': ' . implode(', ', $merkmale);
+        }
+
+        $onsetTs = max($hit['arrivalTs'], $ref);
+        $nowKm = $hit['nowKm'];
+        $teile = [sprintf(
+            $this->Translate('Thunderstorm cell detected by DWD radar (KONRAD3D, as of %1$s), currently %2$s km away.'),
+            date('H:i', $ref),
+            $nowKm < 1.0 ? '0' : (string) (int) round($nowKm)
+        )];
+        if ($onsetTs <= $now + 60) {
+            $teile[] = sprintf($this->Translate('It is already within the radius of %d km.'), (int) round($radius));
+        } else {
+            $teile[] = sprintf($this->Translate('Expected within the radius of %1$d km from %2$s (%3$s).'), (int) round($radius), date('H:i', $onsetTs), $this->relativeTimeText($onsetTs - $now));
+        }
+        if (($cell['lightning'] ?? 0) > 0) {
+            $teile[] = sprintf($this->Translate('%d lightning strokes in 5 minutes.'), (int) $cell['lightning']);
+        }
+        if (($cell['rainMm'] ?? 0) >= 1.0) {
+            $teile[] = sprintf($this->Translate('Heavy rain potential about %d mm per hour.'), (int) round((float) $cell['rainMm']));
+        }
+        $teile[] = $this->Translate('Automatic radar analysis, not an official warning -- the track is a forecast for at most one hour.');
+
+        return [
+            'identifier' => 'konrad3d-' . $cell['code'],
+            'source' => 'konrad3d_de',
+            'category' => !empty($cell['hail']) ? 'hagel' : 'gewitter',
+            'hazard' => !empty($cell['hail']) ? 'hail' : 'thunderstorm',
+            'msgType' => 'Alert',
+            'event' => $this->Translate('Thunderstorm cell'),
+            'headline' => $headline,
+            'description' => implode(' ', $teile),
+            'instruction' => '',
+            'severity' => $this->konradSeverity($cell),
+            'effective' => date('c', $ref),
+            'onset' => date('c', $onsetTs),
+            // 10 Minuten Luft: bis zur nächsten Prüfung gilt die Zelle noch,
+            // danach rechnet die neue Datei die Bahn ohnehin neu.
+            'expires' => date('c', max($hit['exitTs'], $onsetTs) + 600),
+            'areaDesc' => $standort['Name'],
+            'rings' => [],
+            // Wie beim Waldbrandindex: die Ortsfrage ist schon beantwortet
+            // (Zugbahn am Standort), deshalb hart auf diesen Standort und ein
+            // kleiner Kreis genau dort.
+            'forStandort' => $standort['Name'],
+            'circles' => [['lat' => $coords['lat'], 'lon' => $coords['lon'], 'radiusKm' => 1.0]],
+        ];
+    }
+
+    // ----------------------------------------------------------------
     //  Abfragezyklus: Poll, Matching, Push, Schutzaktionen
     // ----------------------------------------------------------------
 
@@ -5919,6 +6309,9 @@ class WarnHub extends IPSModule
         }
         if ($this->ReadPropertyBoolean('QuelleOzonDe')) {
             $warnings = array_merge($warnings, $this->fetchFromSource('ozon_de', fn () => $this->fetchOzonDe(), $failedSources));
+        }
+        if ($this->ReadPropertyBoolean('QuelleKonrad3d')) {
+            $warnings = array_merge($warnings, $this->fetchFromSource('konrad3d_de', fn () => $this->fetchKonrad3d(), $failedSources));
         }
         if ($this->ReadPropertyString('HagelschutzPollUrl') !== '') {
             $warnings = array_merge($warnings, $this->fetchFromSource('hagelschutz_ch', fn () => $this->fetchHagelschutzCh(), $failedSources));

@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Modul Version](https://img.shields.io/badge/Modul-1.25.1-informational)
+![Modul Version](https://img.shields.io/badge/Modul-1.26.0-informational)
 ![Symcon Version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Spenden-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -80,6 +80,21 @@ WarnHub bündelt amtliche Warnmeldungen aus mehreren, einzeln zuschaltbaren Quel
   (0 = sehr gut bis 4 = sehr schlecht), berechnet aus der stündlichen
   Ozonkonzentration je Messstation. Anders als beim Waldbrandgefahrenindex liefert
   die Quelle alle Stationen bundesweit in einem einzigen Abruf.
+- **Gewitterzellen im Anflug** (DWD-Radar KONRAD3D, `opendata.dwd.de`, seit 1.26.0) --
+  optional, Standard aus. Der DWD verfolgt jede Gewitterzelle in Deutschland und den
+  Randgebieten und veröffentlicht alle 5 Minuten Position, Tempo, Merker für Hagel,
+  Starkregen und Böen, Blitzrate und die vorhergesagte Zugbahn für die nächste Stunde.
+  WarnHub legt diese Zugbahn an jeden Standort an und meldet eine Zelle, sobald sie
+  voraussichtlich in den Umkreis des Standorts kommt, zum Beispiel „Gewitterzelle aus
+  West (60 km/h): Hagel, Böen bis 85 km/h“ mit Ankunftszeit („Beginnt … (in 20 Min.)“).
+  Das kommt oft, bevor es eine amtliche Warnung gibt. Schweregrad aus den Radardaten:
+  nur Blitze = gering, Starkregen oder Böen = mittel, Hagel oder Böen ab 90 km/h = hoch,
+  großer Hagel oder Böen ab 118 km/h = extrem. Schutzaktionen starten ihren Vorlauf vor
+  der Ankunft, die Markise fährt also ein, bevor die Zelle da ist. Je Standort gibt es
+  eine Meldung; kommt eine schwerere Zelle nach, ist das eine Hochstufung. Zieht die
+  Zelle ab, endet die Meldung still. Gilt auch für Standorte in Österreich, der Schweiz
+  und den Nachbarländern nahe der deutschen Grenze, soweit das deutsche Radar reicht.
+  Tipp: Prüfintervall 5 Minuten, in diesem Takt kommen die Daten neu.
 - **Eigene Wetterstation** -- optional, unabhängig von allen übrigen Quellen: löst aus,
   sobald die lokal gemessene Windböe oder Regenrate den eigenen Schwellwert überschreitet.
   Beide gestuft in je drei Schwellwerten (Moderate/Severe/Extreme -- Wind Standard 40/65/90
@@ -495,6 +510,12 @@ echtes WebFront nicht selbst gegenprüfbar -- Rückmeldungen willkommen.
   jede der über 1000 UBA-Messstationen tut das (live geprüft: rund ein Viertel). Für
   einen Standort ohne ozonmessende Station in erreichbarer Nähe kommt entsprechend
   keine Meldung, auch wenn die eigentliche Ozonbelastung dort ähnlich sein könnte.
+- Die Gewitterzellen sind eine automatische Radarauswertung, keine amtliche Warnung. Die
+  Zugbahn ist eine Vorhersage für höchstens eine Stunde; Zellen können sich abschwächen,
+  neu entstehen oder die Richtung ändern, deshalb rechnet WarnHub bei jeder Prüfung neu.
+  Neu entstehende Zellen kennt das Radar erst, wenn es sie sieht. Während einer
+  Gewitterlage ist eine Datei rund 15 KB je Zelle groß (bei 100 Zellen also etwa 1,5 MB
+  je Abruf); ohne Gewitter sind es 4 KB.
 - Die VKF-Hagelschutz-Anbindung ist **BETA und ungetestet**: das Protokoll ist aus der
   offiziellen VKF-Dokumentation und dem Quellcode eines aktiven Community-Adapters gebaut,
   aber mangels eigener Signalbox nicht live gegengeprüft -- anders als jede andere Quelle in
