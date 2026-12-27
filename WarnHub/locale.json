@@ -534,7 +534,27 @@
             "%d:00": "%d Uhr",
             "Announcement on HomePods: with the module \"AirPlay control\" (0.7.0 or newer), \"Search push targets\" also finds its HomePods. They start inactive; once activated they announce new warnings and upgrades from their own severity on, at night (time window of the quiet hours) only from the night threshold -- default \"Extreme\". Short spoken text without emojis, optional chime, all-clears only on request.": "Durchsage auf HomePods: Mit dem Modul „AirPlay-Steuerung“ (ab 0.7.0) findet „Push-Ziele suchen“ auch dessen HomePods. Sie starten inaktiv; eingeschaltet sagen sie neue Warnungen und Hochstufungen ab einem eigenen Schweregrad an, nachts (Zeitfenster der Ruhezeit) nur ab der Nachtschwelle -- Standard „Extrem“. Kurzer Sprechtext ohne Emojis, wahlweise mit Gong, Entwarnungen nur auf Wunsch.",
             "WarnHub": "WarnHub Warnmeldungen",
-            "Not reachable since %s; this message appears at most every 6 hours.": "Nicht erreichbar seit %s; diese Meldung kommt höchstens alle 6 Stunden."
+            "Not reachable since %s; this message appears at most every 6 hours.": "Nicht erreichbar seit %s; diese Meldung kommt höchstens alle 6 Stunden.",
+            "Always through at night, regardless of severity (push and announcement):": "Nachts immer durchlassen, unabhängig vom Schweregrad (Push und Durchsage):",
+            "📢 Civil protection (MoWaS, KATWARN, BIWAPP, Alertswiss)": "📢 Bevölkerungsschutz (MoWaS, KATWARN, BIWAPP, Alertswiss)",
+            "🌊 Flood": "🌊 Hochwasser",
+            "Starts %1$s (%2$s).": "Beginnt %1$s (%2$s).",
+            "%s now": "%s jetzt",
+            "%1$s at %2$s": "%1$s um %2$s",
+            "Protective actions: %s.": "Schutzaktionen: %s.",
+            "in %d min": "in %d Min.",
+            "in %d h": "in %d Std.",
+            "in %1$d h %2$d min": "in %1$d Std. %2$d Min.",
+            "in 1 day": "in 1 Tag",
+            "in %d days": "in %d Tagen",
+            "from %1$s until %2$s": "ab %1$s bis %2$s Uhr",
+            "from %s": "ab %s Uhr",
+            "starts %s": "beginnt %s",
+            "ends %s": "endet %s",
+            "⏱️ Countdown: a push for a warning that starts later now says when and in how long (\"Starts 27.12.2026 16:00 (in 3 h).\"). The tiles show start and end with the day (\"from tomorrow 06:00 until 12:00\"), the tile \"All warnings\" also counts down live.": "⏱️ Countdown: der Push für eine später beginnende Warnung sagt jetzt, wann und in wie langer Zeit sie beginnt („Beginnt 27.12.2026 16:00 (in 3 Std.).“). Die Kacheln zeigen Beginn und Ende mit Tag („ab morgen 06:00 bis 12:00 Uhr“), die Kachel „Alle Warnungen“ zählt zusätzlich live herunter.",
+            "🏠 The push now also says what WarnHub does at home: \"Protective actions: Awning terrace now.\" or with the time, if the action waits for its lead time before the start.": "🏠 Der Push sagt jetzt auch, was WarnHub im Haus tut: „Schutzaktionen: Markise Terrasse jetzt.“ oder mit Uhrzeit, wenn die Aktion auf ihren Vorlauf vor dem Beginn wartet.",
+            "🌙 Quiet hours: new exceptions per alert type -- civil protection (MoWaS, KATWARN, BIWAPP, Alertswiss), flood and smoke can come through at night regardless of severity, as push and as announcement. Off by default.": "🌙 Ruhezeit: neue Ausnahmen je Warnart -- Bevölkerungsschutz (MoWaS, KATWARN, BIWAPP, Alertswiss), Hochwasser und Rauch können nachts unabhängig vom Schweregrad durchkommen, als Push und als Durchsage. Standard aus.",
+            "Symcon 10.0: WHUB_GetHistory() and WHUB_GetWarningHistory() need all parameters there, e.g. WHUB_GetWarningHistory($id, 100, 0). The documentation now shows them that way.": "Symcon 10.0: WHUB_GetHistory() und WHUB_GetWarningHistory() brauchen dort alle Parameter, z. B. WHUB_GetWarningHistory($id, 100, 0). Die Doku zeigt sie jetzt so."
         },
         "en": {}
     }

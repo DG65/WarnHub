@@ -123,7 +123,7 @@ class WHUB_Geo
 
 class WarnHub extends IPSModule
 {
-    private const DOC_VERSION = '1.23.1';
+    private const DOC_VERSION = '1.24.0';
     private const LICENSE_URL = 'https://github.com/DG65/WarnHub/blob/main/LICENSE';
     private const PAYPAL_URL = 'https://paypal.me/DietmarGureth';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-warnhub-warn-und-alarmmeldungen-fuer-deutschland-oesterreich-und-die-schweiz-mit-umkreis-filter-push-und-schutzaktionen/144349';
@@ -744,6 +744,13 @@ class WarnHub extends IPSModule
         $this->RegisterPropertyInteger('RuhezeitBis', 7);
         $this->RegisterPropertyInteger('RuhezeitMinSeverity', 3);
         $this->RegisterPropertyBoolean('RuhezeitSammelmeldung', true);
+        // Ausnahmen (seit 1.24.0): diese Warnarten kommen nachts immer durch,
+        // unabhängig vom Schweregrad -- Push und Durchsage (dort gilt dann die
+        // Tagesschwelle). Vorbild Kanada, "Broadcast Immediate". Standard aus,
+        // damit sich für bestehende Anlagen nachts nichts ändert.
+        $this->RegisterPropertyBoolean('RuhezeitDurchBevoelkerungsschutz', false);
+        $this->RegisterPropertyBoolean('RuhezeitDurchHochwasser', false);
+        $this->RegisterPropertyBoolean('RuhezeitDurchRauch', false);
         // Durchsage auf HomePods (seit 1.23.0): eigene Schwelle, nachts (im
         // Zeitfenster der Ruhezeit, auch wenn die Ruhezeit für Pushes aus
         // ist) eine eigene, strengere. Dietmar 21.11.2026: "nachts nur Extrem".
@@ -1288,6 +1295,15 @@ class WarnHub extends IPSModule
                 ],
                 ['type' => 'CheckBox', 'name' => 'RuhezeitSammelmeldung', 'caption' => $this->Translate('Morning summary')],
                 ['type' => 'Label', 'name' => 'RuhezeitSammelmeldungHint', 'caption' => $this->Translate('After the quiet hours: one push with the held-back warnings that are still active then.')],
+                ['type' => 'Label', 'caption' => $this->Translate('Always through at night, regardless of severity (push and announcement):')],
+                [
+                    'type' => 'RowLayout',
+                    'items' => [
+                        ['type' => 'CheckBox', 'name' => 'RuhezeitDurchBevoelkerungsschutz', 'caption' => $this->Translate('📢 Civil protection (MoWaS, KATWARN, BIWAPP, Alertswiss)')],
+                        ['type' => 'CheckBox', 'name' => 'RuhezeitDurchHochwasser', 'caption' => $this->Translate('🌊 Flood')],
+                        ['type' => 'CheckBox', 'name' => 'RuhezeitDurchRauch', 'caption' => $this->Translate('💨 Smoke/hazardous substances')],
+                    ],
+                ],
                 ['type' => 'Label', 'caption' => $this->Translate('🔊 Announcement on HomePods (module "AirPlay control" 0.7.0 or newer)')],
                 ['type' => 'Label', 'name' => 'DurchsageHint', 'caption' => $this->Translate('Found HomePods appear in the push target list above with type "Announcement (HomePod)" and start INACTIVE -- a spoken warning disturbs more than a push. Announced are new warnings and upgrades from the chosen severity on, short and without emojis, the recommended action only at "Extreme". At night (time window of the quiet hours above, also when the quiet hours for pushes are off) the stricter night threshold applies; the morning summary is never spoken.')],
                 [
@@ -2304,6 +2320,12 @@ class WarnHub extends IPSModule
         ],
         '1.23.0' => [
             'Announcement on HomePods: with the module "AirPlay control" (0.7.0 or newer), "Search push targets" also finds its HomePods. They start inactive; once activated they announce new warnings and upgrades from their own severity on, at night (time window of the quiet hours) only from the night threshold -- default "Extreme". Short spoken text without emojis, optional chime, all-clears only on request.',
+        ],
+        '1.24.0' => [
+            '⏱️ Countdown: a push for a warning that starts later now says when and in how long ("Starts 27.12.2026 16:00 (in 3 h)."). The tiles show start and end with the day ("from tomorrow 06:00 until 12:00"), the tile "All warnings" also counts down live.',
+            '🏠 The push now also says what WarnHub does at home: "Protective actions: Awning terrace now." or with the time, if the action waits for its lead time before the start.',
+            '🌙 Quiet hours: new exceptions per alert type -- civil protection (MoWaS, KATWARN, BIWAPP, Alertswiss), flood and smoke can come through at night regardless of severity, as push and as announcement. Off by default.',
+            'Symcon 10.0: WHUB_GetHistory() and WHUB_GetWarningHistory() need all parameters there, e.g. WHUB_GetWarningHistory($id, 100, 0). The documentation now shows them that way.',
         ],
     ];
 
@@ -6137,6 +6159,7 @@ class WarnHub extends IPSModule
             $category = (string) ($w['category'] ?? '') !== '' ? (string) $w['category'] : $this->classifyEventCategory($w['event'], $w['headline']);
             // Gefahrencode und Zeitstempel für den Vertrag 1.0 (GetActiveWarnings/GetWarningHistory).
             $hazard = $this->deriveHazard($w, $category);
+            $w['hazardCode'] = $hazard; // für die Ruhezeit-Ausnahmen beim Versand (isNightException)
             $onsetTs = $this->capTimestamp($w['onset'] ?? null) ?? $this->capTimestamp($w['effective'] ?? null);
             $expiresTs = $this->capTimestamp($w['expires'] ?? null);
             // Schutzaktionen sollen erst kurz VOR dem tatsächlichen Beginn
@@ -6294,7 +6317,17 @@ class WarnHub extends IPSModule
                         'lastSeenTs' => $now, 'standort' => $standort['Name'], 'event' => $w['event'], 'headline' => $w['headline'], 'category' => $category, 'source' => $w['source']] + $vertrag;
                     $this->logHistory($isNewWarning ? 'warnung' : 'eskalation', $standort['Name'], $w['event'], $w['headline'], $w['severity'], $category, $w['source'], $vertrag);
                     if ($pushAktiv) {
-                        $this->queuePush($pushQueue, $isNewWarning ? 'warnung' : 'eskalation', $standort['Name'], $episodeKey, $w, $pushZiele, $nameMatched);
+                        // Was im Haus passiert (seit 1.24.0): passende, noch nicht
+                        // ausgelöste Schutzaktionen mit Zeitpunkt (0 = jetzt).
+                        $geplant = [];
+                        foreach ($actions as $idx => $action) {
+                            if (isset($fired[$episodeKey . '|' . $idx]) || !$this->actionAppliesTo($action, $standort, $category, (string) $w['severity'])) {
+                                continue;
+                            }
+                            $name = trim($action['Name']) !== '' ? trim($action['Name']) : $action['Typ'];
+                            $geplant[$name] = $actionDue || $onsetTs === null ? 0 : $onsetTs - max(0, $this->ReadPropertyInteger('SchutzaktionVorlaufMinuten')) * 60;
+                        }
+                        $this->queuePush($pushQueue, $isNewWarning ? 'warnung' : 'eskalation', $standort['Name'], $episodeKey, $w, $pushZiele, $nameMatched, $geplant);
                     }
                     if ($isNewWarning) {
                         $newlyPushed++;
@@ -6318,29 +6351,7 @@ class WarnHub extends IPSModule
                 }
 
                 foreach ($actions as $idx => $action) {
-                    if ($action['StandortFilter'] !== '' && $action['StandortFilter'] !== $standort['Name']) {
-                        continue;
-                    }
-                    // Schutzaktionen hängen an fest verbauten Geräten (Jalousie,
-                    // Markise, Garage, Sirene) -- OHNE explizit gesetzten
-                    // Standort-Filter dürfen sie deshalb NUR von einem festen
-                    // Standort ausgelöst werden, nie von einem mobilen
-                    // (Live-Standort-gebundenen). Sonst würde z. B. ein Sturm
-                    // über Hamburg -- der nur den mobilen Standort "unterwegs"
-                    // trifft -- die zuhause verbaute Jalousie einfahren
-                    // (Dietmars Nachfrage 04.09.2026, direkt nach Einführung
-                    // des mobilen Standorts). Wer eine Aktion GEZIELT an einen
-                    // mobilen Standort binden will, kann das weiterhin über den
-                    // expliziten Namen im Filter tun -- nur das leere "alle"
-                    // schließt mobile Standorte automatisch aus.
-                    if ($action['StandortFilter'] === '' && $this->isStandortMobil($standort)) {
-                        continue;
-                    }
-                    // Leere Kategorien-Auswahl = Aktion gilt für JEDE Kategorie.
-                    if (count($action['Kategorien']) > 0 && !in_array($category, $action['Kategorien'], true)) {
-                        continue;
-                    }
-                    if ($this->severityRank($w['severity']) < $action['MinSeverity']) {
+                    if (!$this->actionAppliesTo($action, $standort, $category, (string) $w['severity'])) {
                         continue;
                     }
                     // Über die Episode (nicht die rohe, bei Reissues
@@ -6376,7 +6387,6 @@ class WarnHub extends IPSModule
                     $this->fireProtectiveAction($action);
                     $actionsTriggered++;
                 }
-
                 // Fenster-/Tür-Überwachung: kein Schalten, nur eine Warnung,
                 // wenn der Kontakt offen ist -- dieselben Standort-/Kategorie-/
                 // Schweregrad-Regeln wie bei Schutzaktionen (inkl. Sperre für
@@ -6411,7 +6421,7 @@ class WarnHub extends IPSModule
                     }
                     // Ruhezeit: noch nicht als gemeldet merken -- steht das
                     // Fenster nach der Ruhezeit noch offen, kommt die Meldung dann.
-                    if ($pushAktiv && $this->quietHoursBlocks($w['severity'], $now)) {
+                    if ($pushAktiv && $this->quietHoursBlocks($w['severity'], $now, $w)) {
                         continue;
                     }
                     $seenFenster[$fensterKey] = true;
@@ -6540,18 +6550,51 @@ class WarnHub extends IPSModule
      * @param array<string,array<string,mixed>> $queue
      * @param array<int,string> $ziele "Push nur an"-Filter des Standorts
      */
-    private function queuePush(array &$queue, string $kind, string $standortName, string $episodeKey, array $w, array $ziele, bool $nameMatched): void
+    private function queuePush(array &$queue, string $kind, string $standortName, string $episodeKey, array $w, array $ziele, bool $nameMatched, array $geplant = []): void
     {
         $zieleSortiert = $ziele;
         sort($zieleSortiert);
         $key = implode("\x1f", [$kind, $w['event'] ?? '', $w['headline'] ?? '', $w['severity'] ?? '', (string) ($w['expires'] ?? ''), $w['instruction'] ?? '', json_encode($zieleSortiert), $nameMatched ? '1' : '0']);
         if (!isset($queue[$key])) {
-            $queue[$key] = ['kind' => $kind, 'w' => $w, 'ziele' => $ziele, 'nameMatched' => $nameMatched, 'standorte' => [], 'episodeKeys' => []];
+            $queue[$key] = ['kind' => $kind, 'w' => $w, 'ziele' => $ziele, 'nameMatched' => $nameMatched, 'standorte' => [], 'episodeKeys' => [], 'aktionen' => []];
         }
         if (!in_array($standortName, $queue[$key]['standorte'], true)) {
             $queue[$key]['standorte'][] = $standortName;
         }
         $queue[$key]['episodeKeys'][] = $episodeKey;
+        // Schutzaktionen mehrerer Standorte zusammenführen, früherer Zeitpunkt gewinnt.
+        foreach ($geplant as $name => $ts) {
+            $queue[$key]['aktionen'][$name] = isset($queue[$key]['aktionen'][$name]) ? min($queue[$key]['aktionen'][$name], $ts) : $ts;
+        }
+    }
+
+    /**
+     * Ob eine Schutzaktion zu diesem Standort, dieser Kategorie und diesem
+     * Schweregrad passt (ohne Zeitpunkt und ohne "schon ausgelöst").
+     * Schutzaktionen hängen an fest verbauten Geräten (Jalousie, Markise,
+     * Garage, Sirene) -- OHNE explizit gesetzten Standort-Filter dürfen sie
+     * deshalb NUR von einem festen Standort ausgelöst werden, nie von einem
+     * mobilen (Live-Standort-gebundenen). Sonst würde z. B. ein Sturm über
+     * Hamburg -- der nur den mobilen Standort "unterwegs" trifft -- die
+     * zuhause verbaute Jalousie einfahren (Dietmars Nachfrage 04.09.2026,
+     * direkt nach Einführung des mobilen Standorts). Wer eine Aktion GEZIELT
+     * an einen mobilen Standort binden will, kann das weiterhin über den
+     * expliziten Namen im Filter tun -- nur das leere "alle" schließt mobile
+     * Standorte automatisch aus. Leere Kategorien-Auswahl = Aktion gilt für
+     * JEDE Kategorie.
+     */
+    private function actionAppliesTo(array $action, array $standort, string $category, string $severity): bool
+    {
+        if ($action['StandortFilter'] !== '' && $action['StandortFilter'] !== $standort['Name']) {
+            return false;
+        }
+        if ($action['StandortFilter'] === '' && $this->isStandortMobil($standort)) {
+            return false;
+        }
+        if (count($action['Kategorien']) > 0 && !in_array($category, $action['Kategorien'], true)) {
+            return false;
+        }
+        return $this->severityRank($severity) >= $action['MinSeverity'];
     }
 
     /**
@@ -6569,10 +6612,10 @@ class WarnHub extends IPSModule
             $severity = (string) ($w['severity'] ?? 'Unknown');
             $namen = implode(', ', $item['standorte']);
             // Durchsage unabhängig von der Push-Ruhezeit, mit eigener Schwelle.
-            if ($this->announcementAllowed($item['kind'], $severity, $now)) {
+            if ($this->announcementAllowed($item['kind'], $severity, $now, $w)) {
                 $this->announceToSpeakers($this->buildSpokenText($item['kind'], $item['standorte'], $w, $now), $item['ziele']);
             }
-            if ($this->quietHoursBlocks($severity, $now)) {
+            if ($this->quietHoursBlocks($severity, $now, $w)) {
                 if ($item['kind'] === 'entwarnung') {
                     $this->forgetQuietHoursItems($item['episodeKeys']);
                 } elseif ($this->ReadPropertyBoolean('RuhezeitSammelmeldung')) {
@@ -6590,7 +6633,7 @@ class WarnHub extends IPSModule
                 );
                 continue;
             }
-            $text = $this->buildPushText($namen, $w, $item['nameMatched']);
+            $text = $this->buildPushText($namen, $w, $item['nameMatched'], $now, $item['aktionen'] ?? []);
             if ($item['kind'] === 'eskalation') {
                 $text = sprintf($this->Translate('⬆️ Upgraded (%s): '), $severity) . $text;
             }
@@ -6687,10 +6730,36 @@ class WarnHub extends IPSModule
         return $von < $bis ? ($stunde >= $von && $stunde < $bis) : ($stunde >= $von || $stunde < $bis);
     }
 
-    /** true = diese Meldung wird in der Ruhezeit nicht gepusht (Schweregrad unter der Ruhezeit-Grenze). */
-    private function quietHoursBlocks(string $severity, int $now): bool
+    /** true = diese Meldung wird in der Ruhezeit nicht gepusht (Schweregrad unter der Ruhezeit-Grenze und keine Ausnahme). */
+    private function quietHoursBlocks(string $severity, int $now, array $w = []): bool
     {
-        return $this->isQuietHours($now) && $this->severityRank($severity) < $this->ReadPropertyInteger('RuhezeitMinSeverity');
+        return $this->isQuietHours($now)
+            && $this->severityRank($severity) < $this->ReadPropertyInteger('RuhezeitMinSeverity')
+            && !$this->isNightException($w);
+    }
+
+    /**
+     * Warnart, die nachts immer durchkommt (seit 1.24.0, je Art im Formular
+     * wählbar): Bevölkerungsschutz (NINA-Kanäle MoWaS/KATWARN/BIWAPP,
+     * Alertswiss), Hochwasser, Rauch/Gefahrstoffe.
+     */
+    private function isNightException(array $w): bool
+    {
+        if (count($w) === 0) {
+            return false;
+        }
+        if ($this->ReadPropertyBoolean('RuhezeitDurchBevoelkerungsschutz')) {
+            $source = (string) ($w['source'] ?? '');
+            if ($source === 'alertswiss_ch' || ($source === 'nina' && in_array((string) ($w['channel'] ?? ''), ['mowas', 'katwarn', 'biwapp'], true))) {
+                return true;
+            }
+        }
+        $hazard = (string) ($w['hazardCode'] ?? '');
+        if ($hazard === '') {
+            $hazard = $this->deriveHazard($w, (string) ($w['category'] ?? '') !== '' ? (string) $w['category'] : $this->classifyEventCategory((string) ($w['event'] ?? ''), (string) ($w['headline'] ?? '')));
+        }
+        return ($hazard === 'flood' && $this->ReadPropertyBoolean('RuhezeitDurchHochwasser'))
+            || ($hazard === 'smoke' && $this->ReadPropertyBoolean('RuhezeitDurchRauch'));
     }
 
     /**
@@ -6698,13 +6767,14 @@ class WarnHub extends IPSModule
      * Nachtfenster zusätzlich ab DurchsageNachtMinSeverity (die strengere
      * gilt, nachts nie lauter als tagsüber). Entwarnungen nur auf Wunsch.
      */
-    private function announcementAllowed(string $kind, string $severity, int $now): bool
+    private function announcementAllowed(string $kind, string $severity, int $now, array $w = []): bool
     {
         if ($kind === 'entwarnung' && !$this->ReadPropertyBoolean('DurchsageEntwarnung')) {
             return false;
         }
         $schwelle = $this->ReadPropertyInteger('DurchsageMinSeverity');
-        if ($this->isNightWindow($now)) {
+        // Ausnahme (seit 1.24.0): nachts gilt dann die Tagesschwelle.
+        if ($this->isNightWindow($now) && !$this->isNightException($w)) {
             $schwelle = max($schwelle, $this->ReadPropertyInteger('DurchsageNachtMinSeverity'));
         }
         return $this->severityRank($severity) >= max(1, $schwelle);
@@ -6785,6 +6855,39 @@ class WarnHub extends IPSModule
         $wochentage = [$this->Translate('Sunday'), $this->Translate('Monday'), $this->Translate('Tuesday'), $this->Translate('Wednesday'),
             $this->Translate('Thursday'), $this->Translate('Friday'), $this->Translate('Saturday')];
         return $wochentage[(int) date('w', $ts)] . ' ' . $zeit;
+    }
+
+    /**
+     * Abstand als Text (seit 1.24.0): "in 40 Min.", "in 2 Std. 10 Min.",
+     * "in 3 Tagen". Auf 5 Minuten gerundet -- genauer ist eine Warnung nie,
+     * und bis zur nächsten Prüfung vergehen ohnehin einige Minuten.
+     */
+    private function relativeTimeText(int $sec): string
+    {
+        $min = max(5, (int) round($sec / 300) * 5);
+        if ($min < 60) {
+            return sprintf($this->Translate('in %d min'), $min);
+        }
+        if ($min < 24 * 60) {
+            $h = intdiv($min, 60);
+            $m = $min % 60;
+            return $m === 0 ? sprintf($this->Translate('in %d h'), $h) : sprintf($this->Translate('in %1$d h %2$d min'), $h, $m);
+        }
+        $tage = (int) round($min / 1440);
+        return $tage === 1 ? $this->Translate('in 1 day') : sprintf($this->Translate('in %d days'), $tage);
+    }
+
+    /** Kurze Uhrzeit für Kachel und Push: "16:00", "morgen 16:00", sonst "29.12. 16:00". */
+    private function shortTimeLabel(int $ts, int $now): string
+    {
+        $tage = (int) round((strtotime(date('Y-m-d', $ts)) - strtotime(date('Y-m-d', $now))) / 86400);
+        if ($tage === 0) {
+            return date('H:i', $ts);
+        }
+        if ($tage === 1) {
+            return sprintf($this->Translate('tomorrow %s'), date('H:i', $ts));
+        }
+        return date('d.m. H:i', $ts);
     }
 
     private function holdForQuietHoursSummary(array $item, string $namen): void
@@ -6920,8 +7023,9 @@ class WarnHub extends IPSModule
      * Kürzung eher überleben (Praxis-Fund kronos, Symcon-Forum,
      * 09.09.2026).
      */
-    private function buildPushText(string $standortName, array $w, bool $nameMatched = false): string
+    private function buildPushText(string $standortName, array $w, bool $nameMatched = false, int $now = 0, array $aktionen = []): string
     {
+        $now = $now > 0 ? $now : time();
         $text = $standortName . ': ' . $w['headline'];
         // Handlungsempfehlung der Quelle (CAP <instruction>, z. B. "Meiden Sie
         // den Aufenthalt im Wald") -- echter, unmittelbar nutzbarer Inhalt,
@@ -6929,8 +7033,30 @@ class WarnHub extends IPSModule
         if (!empty($w['instruction'])) {
             $text .= '. ' . $w['instruction'];
         }
+        // Beginn mit Countdown (seit 1.24.0), erst ab 15 Minuten Vorlauf --
+        // eine schon laufende oder gleich beginnende Warnung braucht das nicht.
+        $onsetTs = $this->capTimestamp($w['onset'] ?? null);
+        if ($onsetTs !== null && $onsetTs > $now + 15 * 60) {
+            $text .= ' ' . sprintf($this->Translate('Starts %1$s (%2$s).'), $this->formatDateDe((string) $w['onset']), $this->relativeTimeText($onsetTs - $now));
+        }
         if ($w['expires'] !== null) {
             $text .= ' ' . sprintf($this->Translate('Valid until %s.'), $this->formatDateDe($w['expires']));
+        }
+        // Was im Haus passiert (seit 1.24.0): die passenden Schutzaktionen,
+        // jetzt oder mit Uhrzeit (Vorlauf vor Beginn).
+        if (count($aktionen) > 0) {
+            asort($aktionen);
+            $teile = [];
+            foreach ($aktionen as $name => $ts) {
+                if ($ts <= $now) {
+                    $teile[] = sprintf($this->Translate('%s now'), $name);
+                } elseif (date('Y-m-d', (int) $ts) === date('Y-m-d', $now)) {
+                    $teile[] = sprintf($this->Translate('%1$s at %2$s'), $name, date('H:i', (int) $ts));
+                } else {
+                    $teile[] = $name . ' ' . $this->shortTimeLabel((int) $ts, $now);
+                }
+            }
+            $text .= ' ' . sprintf($this->Translate('Protective actions: %s.'), implode(', ', $teile));
         }
         // Meteoalarm-Namensabgleich statt Geometrie -- Transparenz statt
         // vorgetäuschter Präzision (siehe fetchMeteoalarmCountry()).
@@ -6956,6 +7082,28 @@ class WarnHub extends IPSModule
      * ist nichts": die Sturmböen für Home BL waren die Rheinfeldener
      * DWD-Warnung 8 km weiter, über den eingestellten Umkreis getroffen).
      */
+    /**
+     * " · ab morgen 06:00 bis 12:00" bzw. " · bis 18:00" (seit 1.24.0, schon
+     * HTML-maskiert). Vorher stand nur die Endzeit ohne Tag da -- eine
+     * mehrtägige Warnung oder eine erst morgen beginnende las sich wie
+     * "heute bis 18:00".
+     */
+    private function tileWindowSuffix(array $w, int $now): string
+    {
+        $onsetTs = $this->capTimestamp($w['onset'] ?? null);
+        $expiresTs = $this->capTimestamp($w['expires'] ?? null);
+        if ($onsetTs !== null && $onsetTs > $now + 60) {
+            $text = $expiresTs !== null
+                ? sprintf($this->Translate('from %1$s until %2$s'), $this->shortTimeLabel($onsetTs, $now), $this->shortTimeLabel($expiresTs, $onsetTs))
+                : sprintf($this->Translate('from %s'), $this->shortTimeLabel($onsetTs, $now));
+            return ' · ' . htmlspecialchars($text);
+        }
+        if ($expiresTs !== null) {
+            return ' · ' . htmlspecialchars(sprintf($this->Translate('until %s'), $this->shortTimeLabel($expiresTs, $now)));
+        }
+        return '';
+    }
+
     private function tileDistanceSuffix(array $w): string
     {
         $d = $w['distanceKm'] ?? null;
@@ -7202,13 +7350,7 @@ HTML;
                 $color = self::TILE_SEVERITY_COLOR[$severity] ?? self::TILE_SEVERITY_COLOR['Unknown'];
                 $icon = self::SEVERITY_ICON[$severity] ?? 'ℹ️';
                 $eventLabel = htmlspecialchars(mb_convert_case(mb_strtolower(trim($w['event'] ?? '') !== '' ? $w['event'] : $this->Translate('Warning')), MB_CASE_TITLE));
-                $sub = htmlspecialchars($w['standort'] ?? '') . $this->tileDistanceSuffix($w);
-                if (!empty($w['expires'])) {
-                    $expTs = strtotime((string) $w['expires']);
-                    if ($expTs !== false) {
-                        $sub .= ' · ' . htmlspecialchars(sprintf($this->Translate('until %s'), date('H:i', $expTs)));
-                    }
-                }
+                $sub = htmlspecialchars($w['standort'] ?? '') . $this->tileDistanceSuffix($w) . $this->tileWindowSuffix($w, time());
                 $body .= <<<HTML
 <div class="whub-card" style="border-left-color:{$color};">
   <div class="whub-card-icon">{$icon}</div>
@@ -7265,6 +7407,7 @@ HTML;
             $time = '🔕 ' . $time;
         }
         $listId = 'whuballwarn' . substr(md5((string) $this->InstanceID), 0, 10);
+        $cdTexts = $this->countdownTextsJson();
 
         if (count($active) === 0) {
             $body = '<div class="whub-empty"><div class="whub-empty-icon">✅</div><div class="whub-empty-text">' . htmlspecialchars($this->Translate('No active warning')) . '</div></div>';
@@ -7296,12 +7439,13 @@ HTML;
             $eventRaw = trim($w['event'] ?? '') !== '' ? $w['event'] : $this->Translate('Warning');
             $eventLabel = htmlspecialchars(mb_convert_case(mb_strtolower($eventRaw), MB_CASE_TITLE));
             $eventTypes[$eventRaw] = true;
-            $sub = htmlspecialchars($w['standort'] ?? '') . $this->tileDistanceSuffix($w);
-            if (!empty($w['expires'])) {
-                $expTs = strtotime((string) $w['expires']);
-                if ($expTs !== false) {
-                    $sub .= ' · ' . htmlspecialchars(sprintf($this->Translate('until %s'), date('H:i', $expTs)));
-                }
+            $sub = htmlspecialchars($w['standort'] ?? '') . $this->tileDistanceSuffix($w) . $this->tileWindowSuffix($w, time());
+            // Laufender Countdown (seit 1.24.0), rechnet im Browser weiter --
+            // die Kachel selbst wird nur bei jeder Prüfung neu geschrieben.
+            $cdOnset = $this->capTimestamp($w['onset'] ?? null) ?? 0;
+            $cdExpires = $this->capTimestamp($w['expires'] ?? null) ?? 0;
+            if ($cdOnset > 0 || $cdExpires > 0) {
+                $sub .= '<span class="whub-countdown" data-onset="' . $cdOnset . '" data-expires="' . $cdExpires . '"></span>';
             }
             // Schlüssel wie SeenWarnings/$pairKey (identifier|standort) --
             // dieselbe Warnung an DIESEM Standort bleibt über Prüfungen
@@ -7477,10 +7621,56 @@ HTML;
     }
 
     applyVisibility();
+
+    // Countdown bis Beginn bzw. Ende (seit 1.24.0), alle 30 s neu gerechnet --
+    // wie relativeTimeText() auf 5 Minuten gerundet.
+    var cdT = {$cdTexts};
+    function cdRel(sec) {
+      var min = Math.max(5, Math.round(sec / 300) * 5);
+      if (min < 60) { return cdT.min.replace('{n}', min); }
+      if (min < 1440) {
+        var h = Math.floor(min / 60), m = min % 60;
+        return m === 0 ? cdT.h.replace('{n}', h) : cdT.hm.replace('{h}', h).replace('{m}', m);
+      }
+      var d = Math.round(min / 1440);
+      return d === 1 ? cdT.d1 : cdT.d.replace('{n}', d);
+    }
+    var cdSpans = Array.prototype.slice.call(list.querySelectorAll('.whub-countdown'));
+    var cdTimer = null;
+    function cdTick() {
+      if (!document.body.contains(list)) { clearInterval(cdTimer); return; }
+      var now = Date.now() / 1000;
+      cdSpans.forEach(function (s) {
+        var on = +s.getAttribute('data-onset'), ex = +s.getAttribute('data-expires'), t = '';
+        if (on > now + 60) { t = cdT.starts.replace('{t}', cdRel(on - now)); }
+        else if (ex > now) { t = cdT.ends.replace('{t}', cdRel(ex - now)); }
+        s.textContent = t ? ' · ' + t : '';
+      });
+    }
+    if (cdSpans.length) { cdTick(); cdTimer = setInterval(cdTick, 30000); }
   })();
   </script>
 </div>
 HTML;
+    }
+
+    /**
+     * Texte für den Countdown der Kachel "Alle Warnungen" als JSON, mit
+     * {n}/{h}/{m}/{t} statt sprintf-Platzhaltern (ein "$d" im Heredoc der
+     * Kachel würde PHP als Variable lesen).
+     */
+    private function countdownTextsJson(): string
+    {
+        $tok = fn (string $s) => str_replace(['%1$d', '%2$d', '%d', '%s'], ['{h}', '{m}', '{n}', '{t}'], $s);
+        return (string) json_encode([
+            'starts' => $tok($this->Translate('starts %s')),
+            'ends' => $tok($this->Translate('ends %s')),
+            'min' => $tok($this->Translate('in %d min')),
+            'h' => $tok($this->Translate('in %d h')),
+            'hm' => $tok($this->Translate('in %1$d h %2$d min')),
+            'd' => $tok($this->Translate('in %d days')),
+            'd1' => $this->Translate('in 1 day'),
+        ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
     }
 
     /**

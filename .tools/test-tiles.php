@@ -209,7 +209,7 @@ check('Ereignis "hagel" wird für die Anzeige groß geschrieben ("Hagel")', str_
 check('beide Karten sind enthalten (2× whub-card)', substr_count($html, 'class="whub-card-title"') === 2);
 check('Extreme-Warnung nutzt das 🆘-Icon', str_contains($html, '🆘'));
 check('Moderate-Warnung nutzt das ⚠️-Icon', str_contains($html, '⚠️'));
-check('Karte mit Gültigkeitsende zeigt "bis HH:MM Uhr"', str_contains($html, 'bis ' . date('H:i', 1700003600) . ' Uhr'));
+check('Karte mit Gültigkeitsende zeigt "bis HH:MM Uhr"', str_contains($html, 'bis ' . date('d.m. H:i', 1700003600) . ' Uhr'));
 check('ohne distanceKm KEINE Entfernungsangabe', !str_contains($html, 'km entfernt'));
 
 echo "\n== Entfernung bei Umkreis-Treffern (Praxis-Fund baslerleckerli 24.10.2026: DWD-Warnung der Grenzgemeinde sah aus wie eine für den Schweizer Standort) ==\n";
@@ -225,7 +225,7 @@ $activeFern = [
     ['identifier' => 'f2', 'standort' => 'Lerchenstrasse BS', 'event' => 'Sturmböen', 'headline' => '', 'severity' => 'Moderate', 'category' => 'sturm', 'source' => 'nina', 'expires' => null, 'distanceKm' => 0.0],
 ];
 $htmlFern = callPrivate($hub, 'renderKachelUebersicht', [$activeFern, 1700000000]);
-check('Übersichts-Kachel: Umkreis-Treffer zeigt "Home BL · 8 km entfernt · bis HH:MM Uhr"', str_contains($htmlFern, 'Home BL · 8 km entfernt · bis ' . date('H:i', 1700003600) . ' Uhr'));
+check('Übersichts-Kachel: Umkreis-Treffer zeigt "Home BL · 8 km entfernt · bis HH:MM Uhr"', str_contains($htmlFern, 'Home BL · 8 km entfernt · bis ' . date('d.m. H:i', 1700003600) . ' Uhr'));
 check('Übersichts-Kachel: Standort in der Fläche bleibt ohne Entfernung', str_contains($htmlFern, 'Lerchenstrasse BS<') || str_contains($htmlFern, 'Lerchenstrasse BS</div>'));
 check('Übersichts-Kachel: genau EINE Entfernungsangabe', substr_count($htmlFern, 'km entfernt') === 1);
 

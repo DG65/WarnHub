@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModule-blue)
-![Module version](https://img.shields.io/badge/Module-1.23.1-informational)
+![Module version](https://img.shields.io/badge/Module-1.24.0-informational)
 ![Symcon version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Donate-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -140,7 +140,10 @@ filter only fires for fixed locations, not for mobile ones. It also does not fir
 message arrives, but only shortly before it actually becomes valid (adjustable lead time,
 default 30 minutes) -- a warning that arrives in the morning but is only valid for the afternoon
 does not retract the awning in the morning. The push notification itself is not affected and
-still arrives immediately.
+still arrives immediately. Since 1.24.0 it also says what happens at home: "Protective actions:
+Awning terrace now." or with a time ("Awning terrace at 15:30") if the action waits for its lead
+time. Only actions that match location, alert type and severity and have not fired for this
+warning yet are listed.
 
 Some hazards cannot be closed automatically -- above all a simple window or door, for which there
 is no generic actuator. But if an opening contact exists (panel "Window/door monitoring"), WarnHub
@@ -152,7 +155,10 @@ manufacturer, Matter contacts included. A push is sent only once per warning and
 
 If an already reported warning escalates (e.g. the DWD raises it from Moderate to Severe), a new
 push notification is sent -- a downgrade is not, to avoid unnecessary alarm. The push text also
-contains the source's recommended action if available (CAP field `instruction`). Notifications
+contains the source's recommended action if available (CAP field `instruction`). If a warning
+starts later, the push names the start and how far off it is since 1.24.0 ("Starts 27.12.2026
+16:00 (in 3 h).", from 15 minutes ahead). The tiles show start and end with the day ("from
+tomorrow 06:00 until 12:00"), the tile "All warnings" also counts down live. Notifications
 can be paused for a while ("quiet period", 1/4/24 hours -- e.g. holiday, party, night):
 detection, warning history and protective actions keep running unchanged, only the delivery
 itself is silent; a manual test click still arrives. A warning that has already expired no
@@ -165,6 +171,14 @@ remain in the history and tiles; protective actions keep running. After the quie
 optional summary push lists the held-back warnings that are still active then. Symcon has no
 truly silent push, so WarnHub holds back instead of delivering quietly. For daytime, the sound
 selection offers "Phone default sound", usually quieter than "alarm".
+
+**Quiet-hours exceptions (since 1.24.0):** three alert types can come through at night
+regardless of severity, each one separately (off by default): **civil protection** (NINA
+messages from MoWaS, KATWARN and BIWAPP plus Alertswiss), **flood** and **smoke/hazardous
+substances**. This applies to push and announcement; for the announcement the daytime threshold
+then applies at night, even if the night threshold is set to "Never". The model is Canada's
+"Broadcast Immediate" level: an evacuation or a toxic gas release is urgent even when the source
+rates it only "Moderate".
 
 Since 1.21.0 the same warning for several locations (e.g. house and car in the garage) arrives as
 **one** push naming all locations, as long as those locations have the same push targets.

@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Modul Version](https://img.shields.io/badge/Modul-1.23.1-informational)
+![Modul Version](https://img.shields.io/badge/Modul-1.24.0-informational)
 ![Symcon Version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Spenden-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -155,7 +155,10 @@ Eine Schutzaktion feuert außerdem nicht schon bei Eingang der Meldung, sondern 
 deren tatsächlichem Gültigkeitsbeginn (einstellbarer Vorlauf, Standard 30 Minuten) -- eine
 morgens eintreffende, aber erst für den Nachmittag gültige Warnung fährt die Markise also
 nicht schon morgens ein. Die Push-Benachrichtigung selbst bleibt davon unberührt und kommt
-weiterhin sofort.
+weiterhin sofort. Seit 1.24.0 sagt sie dazu, was im Haus passiert: „Schutzaktionen: Markise
+Terrasse jetzt.“ oder mit Uhrzeit („Markise Terrasse um 15:30“), wenn die Aktion auf ihren
+Vorlauf wartet. Genannt werden nur Aktionen, die zu Standort, Alarmtyp und Schweregrad passen
+und für diese Warnung noch nicht ausgelöst haben.
 
 Manche Gefahrenquellen lassen sich nicht automatisch schließen -- allen voran ein einfaches
 Fenster oder eine Tür, dafür gibt es keinen generischen Aktor. Ist aber ein Öffnungskontakt
@@ -171,7 +174,10 @@ man das Fenster erneut während derselben Warnung, kommt eine neue Meldung.
 Verschärft sich eine bereits gemeldete Warnung (z. B. DWD stuft von Moderate auf Severe
 hoch), kommt eine erneute Push-Benachrichtigung -- eine Abstufung dagegen nicht, um nicht
 unnötig zu beunruhigen. Der Push-Text enthält, falls vorhanden, auch die Handlungsempfehlung
-der Quelle (CAP-Feld `instruction`, z. B. "Meiden Sie den Aufenthalt im Wald"). Die
+der Quelle (CAP-Feld `instruction`, z. B. "Meiden Sie den Aufenthalt im Wald"). Beginnt eine
+Warnung erst später, nennt der Push seit 1.24.0 Beginn und Abstand („Beginnt 27.12.2026 16:00
+(in 3 Std.).“, ab 15 Minuten Vorlauf). Die Kacheln zeigen Beginn und Ende mit Tag („ab morgen
+06:00 bis 12:00 Uhr“), die Kachel „Alle Warnungen“ zählt zusätzlich live herunter. Die
 Benachrichtigung lässt sich außerdem für eine Weile pausieren ("Ruhephase", 1/4/24 Stunden --
 z. B. Urlaub, Feier, Nachtruhe): Erkennung, Warnungs-Historie und Schutzaktionen laufen dabei
 unverändert weiter, nur die Zustellung selbst ist stumm; ein manueller Testklick kommt
@@ -186,6 +192,14 @@ Ruhezeit kommt auf Wunsch eine Sammelmeldung mit den zurückgehaltenen Warnungen
 aktiv sind. Einen wirklich lautlosen Push gibt es in Symcon nicht, deshalb hält WarnHub zurück
 statt leise zuzustellen. Für den Tag gibt es beim Ton die Auswahl "Standardton des Handys",
 meist leiser als "alarm".
+
+**Ausnahmen der Ruhezeit (seit 1.24.0):** Drei Warnarten lassen sich nachts unabhängig vom
+Schweregrad durchlassen, jede einzeln (Standard aus): **Bevölkerungsschutz** (NINA-Meldungen
+von MoWaS, KATWARN und BIWAPP sowie Alertswiss), **Hochwasser** und **Rauch/Gefahrstoffe**. Das
+gilt für den Push und für die Durchsage; für die Durchsage zählt dann nachts die Tagesschwelle,
+auch wenn die Nachtschwelle auf "Nie" steht. Vorbild ist Kanadas Stufe „Broadcast Immediate“:
+eine Evakuierung oder ein Giftgasaustritt ist auch dann dringend, wenn die Quelle sie nur als
+"Moderate" einstuft.
 
 Dieselbe Warnung für mehrere Standorte (z. B. Haus und Auto in der Garage) kommt seit 1.21.0
 als **ein** Push mit allen Standortnamen, solange die Standorte dieselben Push-Ziele haben.

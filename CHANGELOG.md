@@ -2,6 +2,34 @@
 
 Ältere Versionen: [CHANGELOG-Archiv.md](CHANGELOG-Archiv.md)
 
+## 1.24.0 (2026-12-27)
+
+Countdown, Schutzaktionen im Push und Ausnahmen der Ruhezeit. Ideen aus der
+Umschau 26.12.2026 (Australien/Météo-France „was jetzt tun“, Kanada
+„Broadcast Immediate“), Dietmars Auftrag: „Fang mit dem 10.0-Fehler an,
+dann 1.24.0“.
+
+- Countdown: der Push nennt bei später beginnenden Warnungen Beginn und
+  Abstand („Beginnt 27.12.2026 16:00 (in 3 Std.).“, ab 15 Minuten Vorlauf).
+  Übersicht und „Alle Warnungen“ zeigen Beginn und Ende mit Tag („ab morgen
+  06:00 bis 12:00 Uhr“) statt nur der Endzeit ohne Tag; „Alle Warnungen“
+  zählt im Browser live herunter (alle 30 s).
+- Schutzaktionen im Push: neue und hochgestufte Warnungen nennen die
+  passenden, noch nicht ausgelösten Aktionen, „jetzt“ oder mit Uhrzeit
+  (Beginn minus Vorlauf). Die Prüfung, ob eine Aktion passt, steckt jetzt in
+  `actionAppliesTo()` und gilt für Auslösen und Push gleich.
+- Ruhezeit-Ausnahmen je Warnart (Standard aus): `RuhezeitDurchBevoelkerungsschutz`
+  (NINA-Kanäle MoWaS/KATWARN/BIWAPP, Alertswiss), `RuhezeitDurchHochwasser`,
+  `RuhezeitDurchRauch`. Gelten für Push und Durchsage (dort nachts die
+  Tagesschwelle).
+- Symcon 10.0: dort prüft Symcon die Parameterzahl von Modulfunktionen streng,
+  `WHUB_GetHistory($id)` ohne `$limit` bricht mit „Wrong parameter count“ ab
+  (auf Privat nachgestellt). README und Formular zeigen jetzt alle Parameter,
+  z. B. `WHUB_GetWarningHistory($id, 100, 0)`.
+- Prüfstand: neu `.tools/test-1-24.php` (38 Prüfungen, 3 Gegenproben erkannt)
+  und `.tools/test-parameterzahl.php` (26 Prüfungen); test-tiles erwartet
+  bei fremdem Datum jetzt den Tag in der Endzeit.
+
 ## 1.23.1 (2026-12-13)
 
 Weniger Fehlermeldungen bei kurzen Aussetzern der Warnquellen. Praxis-Fund
