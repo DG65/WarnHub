@@ -321,5 +321,19 @@ check('Extrem-Warnung steht oben, Gruppe darunter', count($k) === 2 && $k[0]['ev
 check('Filterleiste: ein Chip je Ereignistyp', substr_count($html, 'class="whub-map-pill" data-event=') === 2);
 check('Skript prüft alle Schlüssel einer Karte (keysOf)', str_contains($html, 'function keysOf(c)') && str_contains($html, 'keysOf(c).some('));
 
+echo "\n== Detailtext: Beginn aus onset ==\n";
+$morgen0 = mktime(0, 0, 0, (int) date('n'), (int) date('j') + 1);
+$dwd = aktiv('D', 'Zuhause');
+$dwd['onset'] = date('c', $morgen0);
+$dwd['effective'] = date('c', time() - 1800); // Ausgabezeit, Stunden vor dem Ereignis
+$html = callPrivate($hub, 'renderKachelAlleWarnungen', [[$dwd], time()]);
+check('onset morgen 00:00, effective heute: "Beginn: <morgen> 00:00 Uhr."', str_contains($html, 'Beginn: ' . date('d.m.', $morgen0) . ' 00:00 Uhr.'));
+check('… Ausgabezeit nicht als Beginn', !str_contains($html, 'Beginn: ' . date('d.m. H:i', time() - 1800)));
+$pegel = aktiv('P', 'Zuhause');
+$pegel['onset'] = null;
+$pegel['effective'] = date('c', time() - 900); // Messzeit
+$html = callPrivate($hub, 'renderKachelAlleWarnungen', [[$pegel], time()]);
+check('ohne onset: effective als "Stand: … Uhr.", nicht als Beginn', str_contains($html, 'Stand: ' . date('d.m. H:i', time() - 900) . ' Uhr.') && !str_contains($html, 'Beginn:'));
+
 echo "\n" . ($failures === 0 ? "✅ Alle $checks Prüfungen bestanden." : "❌ $failures von $checks Prüfungen fehlgeschlagen.") . "\n";
 exit($failures === 0 ? 0 : 1);

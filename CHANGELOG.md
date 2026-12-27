@@ -2,6 +2,20 @@
 
 Ältere Versionen: [CHANGELOG-Archiv.md](CHANGELOG-Archiv.md)
 
+## 1.25.1 (2026-12-27)
+
+Falscher Beginn im aufgeklappten Text von „Alle Warnungen“. Fund der
+IPSView-Sitzung auf Privat (27.12.2026): Unterzeile „ab morgen 00:00 bis
+22:00 Uhr“, Detailtext derselben DWD-Karte „Beginn: 27.12. 15:53 Uhr“.
+
+- „Beginn“ kommt jetzt aus `onset` wie Unterzeile, Countdown und Push. Bisher
+  stand dort `effective`, bei DWD die Ausgabezeit der Meldung.
+- Ohne `onset` steht `effective` als „Stand: … Uhr“ da, weil es je nach
+  Quelle Ausgabe- oder Messzeit ist (NINA ersatzweise `sent`, Pegel, BAFU,
+  BfS), kein Beginn.
+- Prüfstand: test-alle-warnungen-gruppen.php um 3 Prüfungen ergänzt (16),
+  Gegenprobe mit altem Verhalten: alle 3 erkannt.
+
 ## 1.25.0 (2026-12-27)
 
 Eine Karte je Warnung in „Alle Warnungen“. Vorschlag der IPSView-Sitzung

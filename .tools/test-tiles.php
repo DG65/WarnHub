@@ -391,7 +391,8 @@ $mitDetail = [
     ['identifier' => 'd1', 'standort' => 'Zuhause', 'event' => 'Starkregen', 'headline' => '', 'severity' => 'Severe', 'category' => 'starkregen', 'source' => 'test',
      'description' => "Erste Zeile.\nZweite Zeile mit <script>alert(1)</script> & Sonderzeichen.",
      'instruction' => 'Meiden Sie den Aufenthalt im Freien.',
-     'effective' => date('c', 1700000000 - 3600), 'expires' => date('c', 1700000000 + 3600)],
+     // Seit 1.25.1 kommt "Beginn" aus onset (ohne onset steht effective als "Stand").
+     'effective' => date('c', 1700000000 - 3600), 'onset' => date('c', 1700000000 - 3600), 'expires' => date('c', 1700000000 + 3600)],
     // Zweite Karte OHNE jeglichen Detail-Inhalt -- Rückwärtskompatibilität
     // mit einfachen Warnungen (z. B. eigene Wetterstation ohne CAP-Text).
     ['identifier' => 'd2', 'standort' => 'Zweitwohnsitz', 'event' => 'Sturm', 'headline' => '', 'severity' => 'Moderate', 'category' => 'sturm', 'source' => 'test', 'expires' => null],

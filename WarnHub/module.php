@@ -123,7 +123,7 @@ class WHUB_Geo
 
 class WarnHub extends IPSModule
 {
-    private const DOC_VERSION = '1.25.0';
+    private const DOC_VERSION = '1.25.1';
     private const LICENSE_URL = 'https://github.com/DG65/WarnHub/blob/main/LICENSE';
     private const PAYPAL_URL = 'https://paypal.me/DietmarGureth';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-warnhub-warn-und-alarmmeldungen-fuer-deutschland-oesterreich-und-die-schweiz-mit-umkreis-filter-push-und-schutzaktionen/144349';
@@ -2345,6 +2345,9 @@ class WarnHub extends IPSModule
         ],
         '1.25.0' => [
             'Tile "All warnings": the same warning for several locations now appears as one card naming all locations ("Home, Garage (2 km away), Car · until 18:00") instead of once per location. Hiding a card hides it for all its locations.',
+        ],
+        '1.25.1' => [
+            'Fix tile "All warnings": the expanded text showed the time the message was issued as "Start" -- for a DWD warning from tomorrow 00:00 e.g. "Start: today 15:53". "Start" now comes from the event start like the line below the title; without one, the time is shown as "As of".',
         ],
     ];
 
@@ -7529,12 +7532,21 @@ HTML;
             if (!empty($w['instruction'])) {
                 $detailParts[] = '<div class="whub-card-detail-instruction">' . nl2br(htmlspecialchars($w['instruction'])) . '</div>';
             }
+            // "Beginn" nur aus onset (Beginn des Ereignisses), wie Unterzeile
+            // und Countdown. effective ist je nach Quelle etwas anderes: bei
+            // CAP der Gültigkeitsbeginn der Meldung (DWD: Ausgabezeit, oft
+            // Stunden vor dem Ereignis), bei NINA ersatzweise "sent", bei
+            // Pegel/BAFU/BfS die Messzeit -- das steht deshalb nur ohne onset
+            // da, und zwar als "Stand". Fund der IPSView-Sitzung 27.12.2026:
+            // "ab morgen 00:00" in der Unterzeile, "Beginn: 27.12. 15:53" im
+            // Detailtext derselben DWD-Karte.
             $validity = '';
-            if (!empty($w['effective'])) {
-                $effTs = strtotime((string) $w['effective']);
-                if ($effTs !== false) {
-                    $validity .= htmlspecialchars(sprintf($this->Translate('Start: %s.'), date('d.m. H:i', $effTs))) . ' ';
-                }
+            $beginnTs = $this->capTimestamp($w['onset'] ?? null);
+            $standTs = $beginnTs === null ? $this->capTimestamp($w['effective'] ?? null) : null;
+            if ($beginnTs !== null) {
+                $validity .= htmlspecialchars(sprintf($this->Translate('Start: %s.'), date('d.m. H:i', $beginnTs))) . ' ';
+            } elseif ($standTs !== null) {
+                $validity .= htmlspecialchars(sprintf($this->Translate('As of: %s.'), date('d.m. H:i', $standTs))) . ' ';
             }
             if (!empty($w['expires'])) {
                 $expTs = strtotime((string) $w['expires']);
