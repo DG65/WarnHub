@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Modul Version](https://img.shields.io/badge/Modul-1.28.0-informational)
+![Modul Version](https://img.shields.io/badge/Modul-1.28.1-informational)
 ![Symcon Version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Spenden-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -275,7 +275,9 @@ Knopf „🧙 Einrichtungsassistent“ oben im Panel „Standorte“.
    Meteoalarm; Schweiz: Alertswiss, BAFU und Meteoalarm; sonst Meteoalarm). Bei einer schon
    eingerichteten Instanz schaltet der Assistent nichts ab, er hakt nur zusätzlich an.
 3. **Benachrichtigung:** Push an oder aus, gefundene Push-Ziele eintragen, Ruhezeit.
-4. **Schutzaktionen:** auf Wunsch Geräte suchen (siehe unten), Vorlauf.
+4. **Schutzaktionen:** auf Wunsch Geräte suchen (siehe unten), Vorlauf. Was der Assistent
+   findet, kommt **ausgeschaltet** in die Liste (seit 1.28.1); Gerät und Zielwert prüfen und
+   die Zeile dann selbst einschalten.
 5. **Zusammenfassung:** „OK“ füllt das Formular aus, gespeichert wird erst mit
    „Änderungen übernehmen“. Liegt schon ein fester Standort an derselben Stelle (unter
    200 m), ändert der Assistent ihn, statt ihn doppelt anzulegen.
@@ -297,7 +299,13 @@ und auch ab 9.1 geht jeder Schritt weiterhin direkt im Formular:
 4. Optional: Knopf "Objektbaum nach Raffstore/Jalousie/Markise/Garage/Fenster
    schließen/Heckklappe/Sirene durchsuchen" klicken. Raffstore-/Jalousie-Steuerungen
    werden zusätzlich über Symcons eingebaute Rollladen-Variablendarstellung erkannt, auch
-   wenn ihr Name selbst keinen Hinweis darauf gibt.
+   wenn ihr Name selbst keinen Hinweis darauf gibt. Seit 1.28.1 nimmt die Suche bei
+   Raffstore und Markise die Positions-Steuerung eines Geräts (Rollladen-Darstellung, sonst
+   ein Rollladen-Profil wie `~Shutter`, sonst eine Zahl namens Position/Höhe/Level), nicht
+   mehr die erste schaltbare Variable. Gerätesicherung („Sicherung“), Status-Schalter,
+   Lamellen, Text-Variablen, Automatik-Schalter anderer Module und Sperren schlägt sie nie
+   vor. Bestehende aktive Zeilen, die danach falsch aussehen, nennt sie im Ergebnis, ändert
+   sie aber nicht.
 
 ### Auto-Erkennung: gefunden = aktiviert, Abwahl möglich
 

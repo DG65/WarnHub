@@ -96,7 +96,7 @@ function IPS_VariableExists(int $id): bool
 }
 function IPS_GetVariable(int $id): array
 {
-    return ['VariableAction' => 0, 'VariableType' => 2, 'VariableProfile' => '', 'VariableCustomProfile' => ''];
+    return array_merge(['VariableAction' => 0, 'VariableType' => 2, 'VariableProfile' => '', 'VariableCustomProfile' => ''], $GLOBALS['whub_test_objects'][$id]['var'] ?? []);
 }
 function GetValue(int $id)
 {
@@ -572,6 +572,10 @@ $bestand = [
 ];
 $hub = neuerHub(['Standorte' => json_encode($bestand)]);
 landFuer($hub, 47.99590, 7.85222, 'de');
+// Eine Markise wie auf Privat (Z-Wave): erste schaltbare Variable ist die Gerätesicherung.
+$GLOBALS['whub_test_objects'][600] = ['name' => 'Markise', 'parent' => 0, 'type' => 1];
+$GLOBALS['whub_test_objects'][601] = ['name' => 'Sicherung (lokal)', 'parent' => 600, 'type' => 2, 'ident' => 'ProtectionVariable', 'var' => ['VariableAction' => 1, 'VariableType' => 1, 'VariableProfile' => '~Protection.ZWave']];
+$GLOBALS['whub_test_objects'][602] = ['name' => 'Position', 'parent' => 600, 'type' => 2, 'ident' => 'IntensityVariable', 'var' => ['VariableAction' => 1, 'VariableType' => 1, 'VariableProfile' => '~Shutter']];
 runScript($p1['onConfirm'], pageVars($p1, ['WizName' => 'Zuhause', 'WizOrt' => $freiburg, 'WizRadius' => 25.0, 'WizSchwere' => 2, 'WizMobil' => true]));
 runScript($p4['onConfirm'], pageVars($p4, ['WizSchutz' => true, 'WizVorlauf' => 30]));
 $GLOBALS['whub_test_updateFormField'] = [];
@@ -582,7 +586,10 @@ check('… eigene Angaben der Zeile bleiben (Ort, Koordinaten, "Push nur an")', 
 check('… bekanntes Fahrzeug nicht doppelt, Zeile unverändert', $rows[1] === json_decode(json_encode($bestand[1]), true));
 check('Rückmeldung "geändert", kein neues Fahrzeug', str_contains($r['echo'], 'geändert') && str_contains($r['echo'], 'Keine Fahrzeuge gefunden'));
 check('Seite 2 übersprungen: Quellen aus dem Vorschlag (DWD/NINA an)', ffValue('QuelleNina') === true && ffValue('QuelleDwd') === true);
-check('Schutzaktionen angehakt: Suche läuft (Liste geschrieben)', ffValue('Schutzaktionen', 'values') !== null);
+$schutz = json_decode((string) ffValue('Schutzaktionen', 'values'), true) ?: [];
+check('Schutzaktionen angehakt: Suche läuft, findet die Markise über "Position", nicht "Sicherung (lokal)"', count($schutz) === 1 && $schutz[0]['ZielVariableID'] === 602);
+check('… Fund kommt AUSGESCHALTET in die Liste (seit 1.28.1)', ($schutz[0]['Aktiv'] ?? null) === false);
+check('… Rückmeldung sagt das', str_contains($r['echo'], 'AUSGESCHALTET'));
 
 echo "\n== Regeln 2 und Store ==\n";
 $verboten = array_filter(ff(), fn ($c) => in_array($c[0], ['WizSchwere', 'WizOrt'], true));

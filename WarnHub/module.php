@@ -123,7 +123,7 @@ class WHUB_Geo
 
 class WarnHub extends IPSModule
 {
-    private const DOC_VERSION = '1.28.0';
+    private const DOC_VERSION = '1.28.1';
     private const LICENSE_URL = 'https://github.com/DG65/WarnHub/blob/main/LICENSE';
     private const PAYPAL_URL = 'https://paypal.me/DietmarGureth';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-warnhub-warn-und-alarmmeldungen-fuer-deutschland-oesterreich-und-die-schweiz-mit-umkreis-filter-push-und-schutzaktionen/144349';
@@ -2418,6 +2418,10 @@ class WarnHub extends IPSModule
         '1.28.0' => [
             '🧙 New: setup assistant (Symcon 9.1 or newer). It opens by itself for a new instance and otherwise via the button at the top of "Locations": five steps for location, data sources (the matching ones for the country are ticked), push, protective actions and a summary. It only fills in the form -- you save with "Apply changes" as usual. Nothing changes with Symcon 9.0.',
         ],
+        '1.28.1' => [
+            '🛡️ Protective actions search: for blinds and awnings it now takes the position control of a device and no longer the first switchable variable. Device protection ("Sicherung"), status switches, slats, automatic switches of other modules and locks are no longer suggested. Existing active rows that look wrong are named in the result -- nothing in the list is changed.',
+            '🧙 Setup assistant: devices found for protective actions come into the list switched off. Check device and target value, then switch them on yourself.',
+        ],
     ];
 
     private function NewsBanner(): ?array
@@ -2774,16 +2778,28 @@ class WarnHub extends IPSModule
         return is_array($v) && (int) ($v['VariableAction'] ?? 0) !== 0;
     }
 
-    /** Erste schaltbare (mit Aktion versehene) Kind-Variable einer gematchten Instanz. */
-    private function findActionableChildVariable(int $instanceID): ?int
+    /**
+     * Beste taugliche Kind-Variable einer gematchten Instanz (seit 1.28.1;
+     * vorher die erste schaltbare -- bei Z-Wave war das "Sicherung (lokal)",
+     * bei Shelly "Aktion Status" oder "Lamellenposition", Privat 28.12.2026).
+     * Bei gleichem Rang gewinnt die erste.
+     */
+    private function findActionableChildVariable(int $instanceID, string $actionType): ?int
     {
+        $best = null;
+        $bestRang = 0;
         foreach (@IPS_GetChildrenIDs($instanceID) ?: [] as $childID) {
             $obj = @IPS_GetObject($childID);
-            if (is_array($obj) && (int) $obj['ObjectType'] === 2 && $this->isActionableVariable($childID)) {
-                return $childID;
+            if (!is_array($obj) || (int) $obj['ObjectType'] !== 2) {
+                continue;
+            }
+            $rang = $this->schutzzielRang($childID, $actionType);
+            if ($rang > $bestRang) {
+                $best = $childID;
+                $bestRang = $rang;
             }
         }
-        return null;
+        return $best;
     }
 
     /**
@@ -2879,6 +2895,18 @@ class WarnHub extends IPSModule
      */
     public function DiscoverSchutzaktionen(): string
     {
+        return $this->schutzaktionenSuchen(true);
+    }
+
+    /**
+     * Suchlauf für DiscoverSchutzaktionen() und den Einrichtungsassistenten.
+     * $neueAktiv = false (Assistent, seit 1.28.1): Funde kommen ausgeschaltet
+     * in die Liste -- Dietmars Live-Lauf 28.12.2026 auf Privat hat gezeigt,
+     * dass eine Suche über den ganzen Objektbaum nie sicher genug ist, um
+     * ungeprüft Geräte zu bewegen.
+     */
+    private function schutzaktionenSuchen(bool $neueAktiv): string
+    {
         // Arbeitet bewusst auf dem ROHEN Property-Format (KatSturm/KatHagel/...
         // als einzelne Bool-Felder je Zeile, wie es die Formular-Checkboxen
         // erwarten) statt auf decodeSchutzaktionen()s normalisierter
@@ -2888,6 +2916,12 @@ class WarnHub extends IPSModule
             $rows = [];
         }
         $knownVarIDs = array_column($rows, 'ZielVariableID');
+        $zweifelhaft = [];
+        foreach ($rows as $r) {
+            if (!empty($r['Aktiv']) && $this->schutzzielZweifelhaft($r)) {
+                $zweifelhaft[] = (string) ($r['Name'] ?? '');
+            }
+        }
         $added = 0;
 
         // Mehrere Kategorie-Kästchen gleichzeitig je Typ -- Windauslöser
@@ -2945,11 +2979,14 @@ class WarnHub extends IPSModule
                     continue;
                 }
 
+                // Seit 1.28.1: Raffstore/Markise nur mit einer echten
+                // Positions-Steuerung, nie mit Sperren, Automatik-Schaltern,
+                // Gerätesicherungen oder Lamellen (siehe schutzzielTauglich()).
                 $variableID = null;
-                if ($type === 2 && $this->isActionableVariable($id)) {
+                if ($type === 2 && $this->schutzzielTauglich($id, $actionType)) {
                     $variableID = $id;
                 } elseif ($type === 1) {
-                    $variableID = $this->findActionableChildVariable($id);
+                    $variableID = $this->findActionableChildVariable($id, $actionType);
                 }
                 if ($variableID === null || in_array($variableID, $knownVarIDs, true)) {
                     continue 2; // nächstes Objekt, nicht mit einer anderen Stichwortgruppe erneut versuchen
@@ -2979,13 +3016,13 @@ class WarnHub extends IPSModule
                 // aber inaktiv lassen statt so zu tun als sei sie sicher
                 // nutzbar -- Nutzer muss die Variable dann selbst nachtragen.
                 $zustandsVariableID = 0;
-                $rowActive = true;
+                $rowActive = $neueAktiv;
                 if ($actionType === 'kofferraum') {
                     // Tessie auf einem englischen Symcon: "DoorState" (1.20.1)
                     $zustandsVariableID = $this->findSiblingVariableByNameSubstring($variableID, 'klappenstatus')
                         ?? $this->findSiblingVariableByNameSubstring($variableID, 'doorstate')
                         ?? $this->findSiblingVariableByNameSubstring($variableID, 'door state') ?? 0;
-                    $rowActive = $zustandsVariableID > 0;
+                    $rowActive = $neueAktiv && $zustandsVariableID > 0;
                 }
 
                 $defaults = $typeDefaults[$actionType];
@@ -3014,12 +3051,95 @@ class WarnHub extends IPSModule
         $this->UpdateFormField('Schutzaktionen', 'values', json_encode($rows));
         $this->UpdateFormField('Schutzaktionen', 'rowCount', $this->listRowCount(count($rows)));
         if ($added === 0) {
-            return $this->Translate('ℹ️ No new matches for external blind/blind/awning/garage/close windows/tailgate/siren found in the object tree.');
+            $out = $this->Translate('ℹ️ No new matches for external blind/blind/awning/garage/close windows/tailgate/siren found in the object tree.');
+        } elseif ($neueAktiv) {
+            $out = sprintf(
+                $this->Translate('✅ %d new protective action(s) found (severity "High"/"Extreme" as a cautious default) -- IMPORTANT: check the target value of each row (direction differs by manufacturer, see help button above), then click „Apply" below. Boot/tailgate matches without an automatically found state variable stay INACTIVE for safety reasons -- add the state variable by hand and then activate them.'),
+                $added
+            );
+        } else {
+            $out = sprintf(
+                $this->Translate('✅ %d protective action(s) found and added SWITCHED OFF. Check device and target value of each row in "Protective actions" and switch on only what should move.'),
+                $added
+            );
         }
-        return sprintf(
-            $this->Translate('✅ %d new protective action(s) found (severity "High"/"Extreme" as a cautious default) -- IMPORTANT: check the target value of each row (direction differs by manufacturer, see help button above), then click „Apply" below. Boot/tailgate matches without an automatically found state variable stay INACTIVE for safety reasons -- add the state variable by hand and then activate them.'),
-            $added
-        );
+        if ($zweifelhaft !== []) {
+            $out .= "\n" . sprintf(
+                $this->Translate('⚠️ These active rows probably do not control a position (lock, automatic switch, device protection, slats or status): %s. Please check them and switch them off if needed.'),
+                implode(', ', array_unique($zweifelhaft))
+            );
+        }
+        return $out;
+    }
+
+    // Namens-/Ident-Bestandteile, die nie ein Gerät bewegen, sondern eine
+    // Logik schalten oder das Gerät selbst sperren (Privat 28.12.2026:
+    // Verschattung "Automatik …", Automat "… gesperrt", Z-Wave "Sicherung
+    // (lokal)/(RF)").
+    private const SCHUTZZIEL_AUSSCHLUSS = ['automatik', 'automatic', 'gesperrt', 'sperre', 'locked', 'lockout', 'sicherung', 'protection', 'szene', 'scene', 'fehler', 'error', 'störung', 'fault'];
+
+    // Lamellen/Wendung: bei Sturm ist die Höhe entscheidend, nicht der Winkel.
+    private const SCHUTZZIEL_LAMELLE = ['lamell', 'slat', 'drehwinkel', 'tilt', 'wendung'];
+
+    /** Ob eine Variable als Ziel einer Schutzaktion des Typs $actionType taugt (seit 1.28.1). */
+    private function schutzzielTauglich(int $variableID, string $actionType): bool
+    {
+        return $this->schutzzielRang($variableID, $actionType) > 0;
+    }
+
+    /**
+     * 0 = untauglich; sonst je höher, desto sicherer die Steuerung.
+     * Raffstore/Markise: Darstellung Rollladen (3) > Profil mit Rollladen-/
+     * Jalousie-Bezug (2) > Zahlenvariable namens Position/Level/Höhe (1).
+     * Schalter (~Switch), Text und Lamellen zählen nicht. Andere Typen:
+     * jede schaltbare Variable ohne Ausschluss-Wort (1).
+     */
+    private function schutzzielRang(int $variableID, string $actionType): int
+    {
+        $v = @IPS_GetVariable($variableID);
+        $o = @IPS_GetObject($variableID);
+        if (!is_array($v) || !is_array($o) || (int) ($v['VariableAction'] ?? 0) === 0) {
+            return 0;
+        }
+        $text = mb_strtolower((string) ($o['ObjectName'] ?? '') . ' ' . (string) ($o['ObjectIdent'] ?? ''));
+        foreach (self::SCHUTZZIEL_AUSSCHLUSS as $wort) {
+            if (mb_strpos($text, $wort) !== false) {
+                return 0;
+            }
+        }
+        if ($actionType !== 'raffstore' && $actionType !== 'markise') {
+            return 1;
+        }
+        $profil = mb_strtolower((string) (($v['VariableCustomProfile'] ?? '') ?: ($v['VariableProfile'] ?? '')));
+        foreach (self::SCHUTZZIEL_LAMELLE as $wort) {
+            if (mb_strpos($text, $wort) !== false || mb_strpos($profil, $wort) !== false) {
+                return 0;
+            }
+        }
+        $typ = (int) ($v['VariableType'] ?? -1);
+        if ($typ === 3) {
+            return 0;
+        }
+        if ($this->hasShutterPresentation($variableID)) {
+            return 3;
+        }
+        if (preg_match('/shutter|blind|jalousie|rollladen|rolladen|updown|movestop|movestep/', $profil)) {
+            return 2;
+        }
+        if (($typ === 1 || $typ === 2) && preg_match('/position|level|intensity|höhe|height/u', $text)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /** Bestehende Zeile, deren Ziel nach den Regeln seit 1.28.1 nicht taugt (Skript-Ziele und fehlende Variablen ausgenommen). */
+    private function schutzzielZweifelhaft(array $row): bool
+    {
+        $vid = (int) ($row['ZielVariableID'] ?? 0);
+        if ((int) ($row['ZielSkriptID'] ?? 0) > 0 || $vid <= 0 || !@IPS_VariableExists($vid)) {
+            return false;
+        }
+        return !$this->schutzzielTauglich($vid, (string) ($row['Typ'] ?? ''));
     }
 
     /**
@@ -6440,7 +6560,7 @@ class WarnHub extends IPSModule
                 'items' => [
                     ['type' => 'Label', 'caption' => $this->Translate('Protective actions move devices before a warning starts, e.g. retract the awning before a storm or close the garage door before hail. They are optional.')],
                     ['type' => 'CheckBox', 'name' => 'WizSchutz', 'caption' => $this->Translate('Search devices for protective actions'), 'value' => false],
-                    ['type' => 'Label', 'caption' => $this->Translate('Finds instances and variables with "Raffstore", "Jalousie", "Markise", "Garage", "Fenster schließen", "Heckklappe" or "Sirene" in the name. They come into the list "Protective actions" switched on -- check every row there before you click "Apply changes", and switch off what should not move.')],
+                    ['type' => 'Label', 'caption' => $this->Translate('Finds instances and variables with "Raffstore", "Jalousie", "Markise", "Garage", "Fenster schließen", "Heckklappe" or "Sirene" in the name. They come into the list "Protective actions" switched off: check device and target value of each row there and switch on only what should move.')],
                     ['type' => 'NumberSpinner', 'name' => 'WizVorlauf', 'caption' => $this->Translate('Lead time before the start'), 'value' => $this->ReadPropertyInteger('SchutzaktionVorlaufMinuten'), 'minimum' => 0, 'maximum' => 720, 'suffix' => ' min'],
                     ['type' => 'Label', 'caption' => $this->Translate('A protective action only fires this long before the warning becomes valid, not as soon as the message arrives.')],
                 ],
@@ -6683,7 +6803,7 @@ class WarnHub extends IPSModule
         if ($sch !== []) {
             $this->UpdateFormField('SchutzaktionVorlaufMinuten', 'value', max(0, min(720, (int) ($sch['vorlauf'] ?? 30))));
             if (!empty($sch['schutz'])) {
-                $zeilen[] = $this->DiscoverSchutzaktionen();
+                $zeilen[] = $this->schutzaktionenSuchen(false);
             }
         }
         $this->WriteAttributeString('WizardEntwurf', '{}');

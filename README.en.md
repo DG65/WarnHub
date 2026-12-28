@@ -1,7 +1,7 @@
 # WarnHub
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModule-blue)
-![Module version](https://img.shields.io/badge/Module-1.28.0-informational)
+![Module version](https://img.shields.io/badge/Module-1.28.1-informational)
 ![Symcon version](https://img.shields.io/badge/Symcon-9.0%2B-informational)
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange)
 [![PayPal](https://img.shields.io/badge/PayPal-Donate-blue?logo=paypal)](https://paypal.me/DietmarGureth)
@@ -245,7 +245,9 @@ top of the panel "Locations" starts it.
    Meteoalarm; Switzerland: Alertswiss, BAFU and Meteoalarm; otherwise Meteoalarm). For an
    instance that is already set up, the assistant switches nothing off, it only ticks more.
 3. **Notification:** push on or off, add the push targets found, quiet hours.
-4. **Protective actions:** search devices on request (see below), lead time.
+4. **Protective actions:** search devices on request (see below), lead time. What the
+   assistant finds comes into the list **switched off** (since 1.28.1); check device and
+   target value, then switch the row on yourself.
 5. **Summary:** "OK" fills in the form; it is only saved with "Apply changes". If a fixed
    location already exists at the same spot (less than 200 m away), the assistant changes it
    instead of adding it twice.
@@ -266,7 +268,12 @@ every step still works directly in the form:
    instances).
 4. Optionally click "Search object tree for external blinds/blinds/awnings/garage/close
    windows/tailgate/siren". External blind controls are also detected via Symcon's built-in
-   shutter variable presentation, even if their name gives no hint.
+   shutter variable presentation, even if their name gives no hint. Since 1.28.1 the search
+   takes the position control of a blind or awning (shutter presentation, otherwise a shutter
+   profile such as `~Shutter`, otherwise a number named position/height/level) instead of the
+   first switchable variable. It never suggests device protection ("Sicherung"), status
+   switches, slats, text variables, automatic switches of other modules or locks. Existing
+   active rows that look wrong are named in the result but not changed.
 
 ### Auto-detection: found = activated, deselection possible
 

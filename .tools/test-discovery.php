@@ -131,18 +131,18 @@ $GLOBALS['whub_test_objects'] = [
     251 => ['ObjectType' => 2, 'ObjectName' => 'Heckklappe öffnen/schließen'],
 ];
 $GLOBALS['whub_test_variables'] = [
-    111 => ['VariableAction' => 1],
+    111 => ['VariableAction' => 1, 'VariableType' => 1],
     121 => ['VariableAction' => 1],
     131 => ['VariableAction' => 0], // reine Anzeige, keine Aktion -- darf NICHT vorgeschlagen werden
     132 => ['VariableAction' => 1],
-    151 => ['VariableAction' => 1],
+    151 => ['VariableAction' => 1, 'VariableType' => 1],
     161 => ['VariableAction' => 1],
     171 => ['VariableAction' => 1],
     181 => ['VariableAction' => 1],
     // Rollladen-Darstellung, aber KEIN Namenstreffer (weder "Höhe" noch die
     // Instanz "Beschattung Büro" enthält raffstore/jalousie/markise/
     // sonnenschutz) -- muss trotzdem als Typ raffstore gefunden werden.
-    191 => ['VariableAction' => 1, 'VariablePresentation' => ['PRESENTATION' => VARIABLE_PRESENTATION_SHUTTER]],
+    191 => ['VariableAction' => 1, 'VariableType' => 1, 'VariablePresentation' => ['PRESENTATION' => VARIABLE_PRESENTATION_SHUTTER]],
     231 => ['VariableAction' => 1],
     232 => ['VariableAction' => 1],
     233 => ['VariableAction' => 1],
@@ -178,6 +178,10 @@ function IPS_GetObject(int $id)
 function IPS_GetVariable(int $id)
 {
     return $GLOBALS['whub_test_variables'][$id] ?? false;
+}
+function IPS_VariableExists(int $id): bool
+{
+    return isset($GLOBALS['whub_test_variables'][$id]);
 }
 function IPS_GetName(int $id): string
 {

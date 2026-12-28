@@ -2,6 +2,39 @@
 
 Ältere Versionen: [CHANGELOG-Archiv.md](CHANGELOG-Archiv.md)
 
+## 1.28.1 (2026-12-28)
+
+Schutzaktionen-Suche. Anlass: Dietmars Lauf des Assistenten mit
+Gerätesuche auf Privat #15338 am 28.12. (Zeitmaschine-Schritt 1076). Die
+Suche hat 21 Zeilen aktiv dazugelegt, die meisten falsch: Verschattung
+„Automatik …“, Automat „… gesperrt“, Z-Wave „Sicherung (lokal)“ und
+„Status“, Shelly „Aktion Status“ und „Lamellenposition“. Schon unter den
+20 alten Zeilen waren falsche (Z-Wave „Sicherung (RF)“). Ursache: bei
+einer passenden Instanz nahm die Suche die erste schaltbare Kind-Variable,
+bei einer passenden Variable jede schaltbare.
+
+- Neu `schutzzielRang()`: Raffstore/Markise nur mit Positions-Steuerung
+  (Rollladen-Darstellung 3 > Rollladen-Profil 2 > Zahl namens
+  Position/Level/Höhe 1); Text, Schalter ohne Rollladen-Profil und
+  Lamellen 0. Für alle Typen 0 bei Ausschluss-Wörtern in Name oder Ident
+  (Automatik, gesperrt, Sperre, Sicherung, Protection, Szene, Fehler,
+  Störung …). Bei einer Instanz gewinnt die Variable mit dem höchsten
+  Rang.
+- Bestehende aktive Zeilen mit untauglichem Ziel nennt die Suche als
+  Warnung; die Liste selbst bleibt unverändert.
+- Assistent: Funde kommen ausgeschaltet in die Liste
+  (`schutzaktionenSuchen(false)`), der Knopf bleibt bei „gefunden =
+  aktiviert“ (Dietmars Wunsch 04.09.2026).
+- Gegen Privat gelesen (nur lesend, gleiche Regeln nachgebaut): die Suche
+  fände genau die acht Positionssteuerungen, sieben davon steuert auch die
+  Verschattung, dazu die Tesla-Aktionen wie bisher; 22 der 41 Zeilen
+  würden als zweifelhaft gemeldet.
+- Prüfstand `.tools/test-schutzziele.php` (28 Prüfungen, Geräte wie auf
+  Privat nachgebildet), `test-assistent.php` 65, `test-discovery.php`
+  bekommt Variablentypen. Gegenprobe (Ausschluss weg, erste statt beste
+  Variable, Assistent aktiv, Warnung auch für ausgeschaltete Zeilen):
+  10 Fehler erkannt. Alle 45 Prüfstände grün.
+
 ## 1.28.0 (2026-12-27)
 
 Einrichtungsassistent. Kandidat aus der Umschau vom 26.12.2026 („Symcon 9.1/10.0

@@ -230,6 +230,8 @@ foreach (['CATEGORY_KEYWORDS', 'HAZARD_KEYWORDS', 'DISCOVERY_KEYWORDS'] as $name
         array_push($suchwoerter, ...$liste);
     }
 }
+// Seit 1.28.1: Wörter in fremden Variablennamen, an denen die Schutzaktionen-Suche Nicht-Stellglieder erkennt.
+array_push($suchwoerter, ...$ref->getConstant('SCHUTZZIEL_AUSSCHLUSS'), ...$ref->getConstant('SCHUTZZIEL_LAMELLE'));
 foreach ($ref->getConstant('DISCOVERY_LATLON_PAIRS') as $paar) {
     array_push($suchwoerter, $paar['prefix'], $paar['lat'], $paar['lon']);
 }
@@ -237,7 +239,8 @@ foreach ($ref->getConstant('DISCOVERY_LATLON_PAIRS') as $paar) {
 //   "Windböe"  -- Name der Wetterstations-Variable, nach dem resolveWetterstationSource() sucht
 //   "geöffnet" -- Optionstext fremder Fensterkontakte (contactOpenRawValue(), dort auch englisch)
 //   Glätte-Muster -- DWD-Ereignisname in dwdGroupHazard()
-$ausnahmen = ['Windböe', 'geöffnet', '/gl(?:ä|ae)tte|glatteis|eisregen/iu'];
+//   Positions-Muster -- fremde Variablennamen in schutzzielRang() (seit 1.28.1)
+$ausnahmen = ['Windböe', 'geöffnet', '/gl(?:ä|ae)tte|glatteis|eisregen/iu', '/position|level|intensity|höhe|height/u'];
 $codeText = (string) file_get_contents(__DIR__ . '/../WarnHub/module.php');
 $zeilen = explode("\n", $codeText);
 $deutschImCode = [];
